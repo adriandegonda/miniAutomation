@@ -1,4 +1,4 @@
-# mini Automation – bei jedem Push auf main nach edugaming.ch/miniautomation/ (Hostpoint, Schweiz) hochladen.
+# miniAutomation – bei jedem Push auf main nach edugaming.ch/miniautomation/ (Hostpoint, Schweiz) hochladen.
 # Benötigte Secrets (GitHub → Settings → Secrets and variables → Actions):
 #   SSH_HOST, SSH_USER, SSH_KEY, SSH_KNOWN_HOSTS – gleiche Werte wie im Repository Webseite-eudgaming
 #   SSH_PATH = /home/padagog4/www/edugaming.ch/miniautomation
