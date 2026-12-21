@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <script>
+    // Direkt auf eduGaming.ch/miniautomation/ geöffnet (nicht eingebettet)? → anonym zählen.
+    // Nur eine Zahl pro Tag, keine Cookies, keine IP-Speicherung (Zähler der Website).
+    if (/(^|\.)edugaming\.ch$/.test(location.hostname) && window.top === window.self) (function () {
+      try {
+        var d = new Blob([JSON.stringify({ item: 'miniautomation-direkt' })], { type: 'application/json' });
+        if (!(navigator.sendBeacon && navigator.sendBeacon('/api/click.php', d)))
+          fetch('/api/click.php', { method: 'POST', body: d, keepalive: true }).catch(function () {});
+      } catch (e) {}
+    })();
+  </script>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>mini Automation</title>
+  <link rel="stylesheet" href="style.css?v=202612220300">
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <!-- Steuerung -->
+  <div id="help" class="card">
+    <div><span class="kbd">WASD</span> / <span class="kbd">←↑→↓</span> fahren</div>
+    <div><span class="kbd">B</span> Baumenü · <span class="kbd">R</span> drehen</div>
+    <div><span class="kbd">Klick</span> Maschine öffnen</div>
+    <div><span class="kbd">E</span> Aktion</div>
+    <button class="btn" id="btnReset" title="Alle Maschinen und Gegenstände entfernen">↺ Neu beginnen <span class="kbd">P</span></button>
+  </div>
+
+  <!-- Level-Editor (L): Grösse, Felsen, Bäume, Kacheln löschen; Levels speichern und laden -->
+  <div id="lvlEd" class="card lvl-ed hidden">
+    <div class="lvl-h"><b>🗺 Level-Editor</b><button class="mini" id="lvlUndo" title="Rückgängig (Cmd+Z)" disabled>↶</button><button class="mini" id="lvlRedo" title="Wiederholen (Cmd+Shift+Z)" disabled>↷</button><button class="mini x" id="lvlClose" title="Schliessen (L)">✕</button></div>
+    <div class="lvl-tools" id="lvlTools">
+      <button class="btn" data-t="rock">🪨 Fels</button>
+      <button class="btn" data-t="tree">🌳 Baum</button>
+      <button class="btn" data-t="clear">🧹 Entfernen</button>
+      <button class="btn" data-t="hole">🕳 Kachel löschen</button>
+      <button class="btn" data-t="tile">▦ Kachel setzen</button>
+      <button class="btn" data-t="goal">🎯 Sammler</button>
+      <button class="btn" data-t="source" title="Kachel anklicken: unendliche Stromquelle – liefert genau den Strom, den das Netz braucht">⚡ Stromquelle</button>
+      <button class="btn" data-t="start" title="Kachel anklicken: hier steht Robo beim Start des Levels">🤖 Robo-Start</button>
+      <button class="btn" data-t="stone">▪ Steinstück</button>
+      <button class="btn" data-t="log">🪵 Holzstück</button>
+      <button class="btn" data-t="cell">🔋 Batterie</button>
+      <button class="btn" data-t="radio">📡 Funkmodul</button>
+      <button class="btn" data-t="adv">🧠 Advanced-Chip</button>
+    </div>
+    <div class="lvl-row"><span>Grösse</span><input id="lvlW" type="number" min="6" max="120"> × <input id="lvlH" type="number" min="6" max="120"><button class="btn" id="lvlSize">OK</button></div>
+    <div class="lvl-sec">Startnachricht <small>(leer = keine)</small> <button class="mini" id="lvlIntroTry" title="Startnachricht anzeigen">▶</button></div>
+<div class="rt-bar" id="lvlIntroBar"><button data-c="bold" title="Fett"><b>F</b></button><button data-c="italic" title="Kursiv"><i>K</i></button><button data-c="underline" title="Unterstrichen"><u>U</u></button><button data-c="image" title="Bild einfügen (oder Screenshot mit Cmd+V einfügen)">🖼</button><button data-c="alignLeft" title="Linksbündig"><svg width="14" height="12" viewBox="0 0 14 12"><path d="M1 1.5h12M1 4.5h8M1 7.5h12M1 10.5h8" stroke="currentColor" stroke-width="1.6" fill="none"/></svg></button><button data-c="alignCenter" title="Zentriert"><svg width="14" height="12" viewBox="0 0 14 12"><path d="M1 1.5h12M3 4.5h8M1 7.5h12M3 10.5h8" stroke="currentColor" stroke-width="1.6" fill="none"/></svg></button><input type="color" data-c="foreColor" value="#c0392b" title="Farbe"><select data-c="fontSize" title="Grösse"><option value="">Grösse</option><option value="2">klein</option><option value="3">normal</option><option value="5">gross</option><option value="6">sehr gross</option></select></div>
+    <div id="lvlIntro" class="rt" contenteditable="true" data-ph="Wird beim Start des Levels angezeigt …"></div>
+    <div class="lvl-sec">🔨 Darf gebaut werden <button class="mini lvl-all" id="lvlAllowAll" title="Alles erlauben">alle</button><button class="mini lvl-all" id="lvlAllowNone" title="Nichts erlauben">keine</button></div>
+    <div id="lvlAllow" class="lvl-allow"></div>
+    <div class="lvl-sec">💾 Levels</div>
+    <div class="lvl-row"><input id="lvlName" placeholder="Name des Levels"><button class="btn" id="lvlSave">💾 Speichern</button></div>
+    <div class="lvl-row"><select id="lvlList"></select><button class="btn" id="lvlLoad">📂 Laden</button><button class="btn" id="lvlDel" title="Level löschen">🗑</button></div>
+    <div class="lvl-row"><button class="btn" id="lvlNew">✚ Neues leeres Level</button></div>
+    <div class="lvl-hint">Klicken oder ziehen = Werkzeug auf die Kacheln anwenden · Objekt anklicken = Einstellungen (Sperren, Sammler: Ziel und Abschluss) · Cmd+Z = rückgängig · L / Esc = schliessen</div>
+  </div>
+
+  <!-- Level-Editor: Einstellungen des angeklickten Objekts – eigenes Fenster neben dem Objekt -->
+    <div id="lvlObj" class="card ed-pop hidden">
+      <div id="lvlObjIn"></div>
+    </div>
+  <!-- Nachricht mitten im Bild: Startnachricht eines Levels, Ziel erreicht -->
+  <div id="lvlMsg" class="card lvl-msg hidden"></div>
+
+  <!-- Leiste am linken Rand: Kabel ein-/ausblenden, alles stoppen, Auslastung -->
+  <div id="sideBar" class="side-bar">
+    <label id="cableSwitch" class="card side-switch" title="Kabel der Strommasten ein- oder ausblenden">
+      <input type="checkbox" id="cableToggle" checked><span class="sw"></span><span class="lbl">🔌 Kabel</span>
+    </label>
+    <button id="btnStopAll" class="card side-stop" title="Alle laufenden Programme anhalten">⏹ Alles stoppen</button>
+    <div id="perfInfo" class="card side-perf low" title="Browser-Auslastung durch das Spiel"><b>● …</b><span>wird gemessen</span></div>
+  </div>
+
+  <!-- Inventar von Robo (Tab): getragene Module (Funkmodule, Batterien, Advanced) -->
+  <div id="inv" class="card inv hidden"></div>
+
+  <!-- Baumenü (B) -->
+  <div id="buildbar" class="card hidden"></div>
+
+  <!-- Popup neben einer Maschine -->
+  <div id="popup" class="card hidden"></div>
+
+  <!-- Programm-Editor (Greifarm) -->
+  <div id="progModal" class="modal hidden">
+    <div class="card prog">
+      <div class="prog-head">
+        <div class="ph-row">
+          <b id="progTitle">Greifarm</b>
+          <span class="ph-sp"></span>
+          <button class="pwr" id="progPwr" title="Automatisierung an/aus – aus: Programme und Ereignisse starten nicht, von Hand steuern geht weiter"><span>Automatisierung</span><i></i></button>
+          <button class="btn primary" id="progRunBtn">▶ Start</button>
+          <button class="mini x" id="progClose" title="Schliessen (Esc)">✕</button>
+        </div>
+        <div class="ph-row">
+          <div class="prog-energy" id="progEnergy"></div>
+          <span class="ph-sp"></span>
+          <div class="prog-pose" id="progPose"></div>
+        </div>
+      </div>
+      <div class="prog-body">
+        <div class="prog-pal" id="progPal"></div>
+        <div class="prog-ws" id="progWs"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast"></div>
+
+  <script src="game.js?v=202612220300"></script>
+  <script src="power.js?v=202612220300"></script>
+  <script src="prog.js?v=202612220300"></script>
+</body>
+</html>
