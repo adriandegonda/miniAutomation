@@ -160,7 +160,8 @@ const trees = new Set(TREE_SPOTS);
 let levelInfo = { intro: '', win: { k: 'msg', text: '', level: '' }, allow: null };   // Startnachricht · was passiert, wenn alle Sammler ihr Ziel erreicht haben · was gebaut werden darf (null = alles)
 let levelWon = false;
 let curLevel = '';                     // Name des gespielten Levels ('' = Standard / ohne Namen)
-// Levels 1–5 im Menü: Level 1 ist offen, jedes weitere erst, wenn das vorherige gelöst ist
+// Levels 1–3 im Menü: Level 1 ist offen, jedes weitere erst, wenn das vorherige gelöst ist
+const LEVEL_COUNT = 3;   // so viele Levels werden angeboten; nach dem letzten ist das Spiel abgeschlossen
 const PROG_KEY = 'gameAutomation-progress';
 const progress = () => { try { return JSON.parse(localStorage.getItem(PROG_KEY)) || { solved: [] }; } catch (e) { return { solved: [] }; } };
 const levelNo = n => { const r = /^\s*level\s*(\d+)\s*$/i.exec(n || ''); return r ? +r[1] : 0; };
@@ -536,7 +537,11 @@ function save() {
 const runTag = m => m.runKind === 'manual' ? false : m.runKind === 'stone' || m.runKind === 'idle' ? m.runKind : m.runKind === 'horn' ? 'horn:' + (m.runSig || 'A') : m.runKind === 'meas' ? 'meas:' + m.runSig : 'start';
 function load() {
   let d; try { d = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) { d = null; }
-  if (!d) { loot = startLoot(); startBoardAnim(); return; }
+  if (!d) {   // allererster Start: mit Level 1 beginnen (falls vorhanden), sonst Standardwelt
+    const l1 = findLevel(1);
+    if (l1) { startWorld(l1.t, false, l1.name); if ($('lvlName')) $('lvlName').value = l1.name; return; }
+    loot = startLoot(); startBoardAnim(); return;
+  }
   loadData(d);
 }
 // Spielstand übernehmen (aus dem Speicher oder beim Rückgängigmachen im Editor)
@@ -1170,7 +1175,9 @@ function richBar(barId, edId, onChange, onAlign = null) {
   ed.addEventListener('keydown', e => e.stopPropagation());   // Tippen ≠ Spielsteuerung
 }
 const LEVELS_KEY = 'gameAutomation-levels';
-const levelsAll = () => { try { return JSON.parse(localStorage.getItem(LEVELS_KEY)) || {}; } catch (e) { return {}; } };
+const BUILTIN = typeof BUILTIN_LEVELS === 'object' && BUILTIN_LEVELS ? BUILTIN_LEVELS : {};   // levels.js: mit dem Spiel ausgelieferte Levels
+const levelsLocal = () => { try { return JSON.parse(localStorage.getItem(LEVELS_KEY)) || {}; } catch (e) { return {}; } };   // im Editor selbst gespeichert
+const levelsAll = () => ({ ...BUILTIN, ...levelsLocal() });   // eigene Levels überdecken eingebaute mit gleichem Namen
 const levelsPut = o => { try { localStorage.setItem(LEVELS_KEY, JSON.stringify(o)); } catch (e) { toast('Speichern nicht möglich'); } };
 ui.edTool = 'rock';
 // Level-Editor: Rückgängig (Cmd+Z) / Wiederholen (Cmd+Shift+Z) – vor jeder Änderung wird der ganze Zustand gemerkt
@@ -1391,8 +1398,17 @@ function finishLevel() {
   levelWon = true; markSolved(curLevel);
   const w = levelInfo.win || {};
   let lv = (w.k === 'level' || w.k === 'next') && w.level && (w.level === '*' ? DEFAULT_TERRAIN : levelsAll()[w.level]), ln = w.level;
-  if (!lv) { const n = levelNo(curLevel), f = n && findLevel(n + 1); if (f) { lv = f.t; ln = f.name; } }   // sonst: Level N → Level N+1
+  const n = levelNo(curLevel), last = n >= LEVEL_COUNT;   // letztes Level geschafft → Spiel abgeschlossen
+  if (last) lv = null;
+  else if (!lv) { const f = n && findLevel(n + 1); if (f) { lv = f.t; ln = f.name; } }   // sonst: Level N → Level N+1
   boardAnim = { t: 0, out: true, after: () => {
+    if (last) {   // Schluss: Glückwunsch, dann Open World oder Menü
+      boardAnim = { t: BA_DUR, out: true, hold: true };
+      showLevelMsg('🏆', `<b>Geschafft!</b><br>Du hast alle ${LEVEL_COUNT} Levels gelöst.<br><br>In der Open World kannst du frei weiterbauen.`,
+        { label: 'Open World', run: () => { startWorld(openWorld(), true, ''); $('lvlName').value = ''; } },
+        { okLabel: 'Zum Menü', ok: () => { startBoardAnim(); openMenu(); } });
+      return;
+    }
     if (lv) { startWorld(lv, ln === '*', ln); if (ln !== '*') $('lvlName').value = ln; return; }   // gleich ins nächste Level
     boardAnim = { t: BA_DUR, out: true, hold: true };   // Brett bleibt weg, bis die Nachricht geschlossen ist
     showLevelMsg('🎉', w.k === 'none' || richEmpty(w.text) ? 'Level abgeschlossen!' : w.text, null, { ok: () => startBoardAnim() });
@@ -1482,8 +1498,8 @@ function editorInit() {
   for (const id of ['lvlW', 'lvlH']) $(id).addEventListener('keydown', e => { if (e.key === 'Enter') editResize(); });
   $('lvlSave').onclick = () => {
     const n = $('lvlName').value.trim(); if (!n) { toast('Erst einen Namen eingeben'); $('lvlName').focus(); return; }
-    const all = levelsAll();
-    if (all[n] && !confirm(`Level „${n}“ überschreiben?`)) return;
+    const all = levelsLocal();
+    if ((all[n] || BUILTIN[n]) && !confirm(`Level „${n}“ überschreiben?`)) return;
     all[n] = levelData(); levelsPut(all); renderEditor(); $('lvlList').value = n; toast(`Level „${n}“ gespeichert`);
   };
   $('lvlLoad').onclick = () => {
@@ -1494,8 +1510,20 @@ function editorInit() {
   };
   $('lvlDel').onclick = () => {
     const n = $('lvlList').value; if (!n || n === '*') { toast('Erst ein eigenes Level wählen'); return; }
-    if (!confirm(`Level „${n}“ löschen?`)) return;
-    const all = levelsAll(); delete all[n]; levelsPut(all); renderEditor(); toast('Level gelöscht');
+    const all = levelsLocal();
+    if (!all[n]) { toast('Eingebautes Level – kann nicht gelöscht werden'); return; }
+    if (!confirm(BUILTIN[n] ? `Eigene Änderungen an „${n}“ verwerfen? Danach gilt wieder das eingebaute Level.` : `Level „${n}“ löschen?`)) return;
+    delete all[n]; levelsPut(all); renderEditor(); toast(BUILTIN[n] ? 'Eingebautes Level wiederhergestellt' : 'Level gelöscht');
+  };
+  // Alle nummerierten Levels („Level 1“ …) als levels.js herunterladen – diese Datei wird mit dem Spiel ausgeliefert
+  $('lvlExport').onclick = () => {
+    const all = levelsAll(), out = {};
+    for (const n of Object.keys(all).filter(levelNo).sort((a, b) => levelNo(a) - levelNo(b))) out[n] = all[n];
+    if (!Object.keys(out).length) { toast('Keine Levels mit Namen „Level 1“, „Level 2“ … gespeichert'); return; }
+    const js = '// miniAutomation – eingebaute Levels (im Level-Editor mit „⬇ Levels exportieren“ erzeugt, Datei hier ersetzen)\nconst BUILTIN_LEVELS = ' + JSON.stringify(out, null, 1) + ';\n';
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([js], { type: 'text/javascript' })); a.download = 'levels.js';
+    document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    toast(`⬇ levels.js mit ${Object.keys(out).length} Level(s) heruntergeladen`);
   };
   $('lvlNew').onclick = () => {
     if (!confirm('Neues leeres Level (gleiche Grösse)? Das Spiel beginnt neu – alle Maschinen und Gegenstände werden entfernt.')) return;
@@ -4086,7 +4114,7 @@ function openMenu() {
       </div>
       <button class="menu-toggle" data-m="keys"><span>Alle Tasten</span><i>›</i></button>
       <div class="menu-all">${MENU_KEYS.map(([t, rows]) => `<div class="mc-sec"><div class="mc-title">${t}</div>${rows.map(([k, x]) => `<div class="mc-row"><kbd>${k}</kbd><span>${x}</span></div>`).join('')}</div>`).join('')}</div>
-      <div class="menu-levels">${[1, 2, 3, 4, 5].map(no => {
+      <div class="menu-levels">${Array.from({ length: LEVEL_COUNT }, (_, i) => i + 1).map(no => {
         const lv = findLevel(no), open = levelOpen(no), cur = lv && lv.name === curLevel, done = levelSolved(no);
         const tip = !lv ? 'Noch nicht erstellt – im Level-Editor als „Level ' + no + '“ speichern' : !open ? 'Erst Level ' + (no - 1) + ' lösen' : cur ? 'Wird gerade gespielt' : 'Level ' + no + ' starten';
         return `<button class="lvl-pick ${cur ? 'cur' : ''} ${done ? 'done' : ''}" data-m="level" data-no="${no}" ${lv && open ? '' : 'disabled'} title="${tip}"><b>${no}</b><span>${!open ? '🔒' : done ? '✓' : cur ? '▶' : 'Level'}</span></button>`;

@@ -15,7 +15,7 @@
   </script>
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>miniAutomation</title>
-  <link rel="stylesheet" href="style.css?v=202612220300">
+  <link rel="stylesheet" href="style.css?v=202612221100">
 </head>
 <body>
   <canvas id="game"></canvas>
@@ -56,6 +56,7 @@
     <div class="lvl-sec">💾 Levels</div>
     <div class="lvl-row"><input id="lvlName" placeholder="Name des Levels"><button class="btn" id="lvlSave">💾 Speichern</button></div>
     <div class="lvl-row"><select id="lvlList"></select><button class="btn" id="lvlLoad">📂 Laden</button><button class="btn" id="lvlDel" title="Level löschen">🗑</button></div>
+    <div class="lvl-row"><button class="btn" id="lvlExport" title="Alle Levels „Level 1“, „Level 2“ … als Datei levels.js speichern – sie wird mit dem Spiel ausgeliefert">⬇ Levels exportieren</button></div>
     <div class="lvl-row"><button class="btn" id="lvlNew">✚ Neues leeres Level</button></div>
     <div class="lvl-hint">Klicken oder ziehen = Werkzeug auf die Kacheln anwenden · Objekt anklicken = Einstellungen (Sperren, Sammler: Ziel und Abschluss) · Cmd+Z = rückgängig · L / Esc = schliessen</div>
   </div>
@@ -111,8 +112,9 @@
 
   <div id="toast"></div>
 
-  <script src="game.js?v=202612220300"></script>
-  <script src="power.js?v=202612220300"></script>
-  <script src="prog.js?v=202612220300"></script>
+  <script src="levels.js?v=202612221100"></script>
+  <script src="game.js?v=202612221100"></script>
+  <script src="power.js?v=202612221100"></script>
+  <script src="prog.js?v=202612221100"></script>
 </body>
 </html>
