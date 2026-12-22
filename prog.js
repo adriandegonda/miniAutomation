@@ -21,7 +21,11 @@ const BLOCKS = {
   ccw:     { cat: 'arm', for: 'arm', parts: ['drehe 90°', { sym: '↺' }] },
   stoneunder: { cat: 'arm', for: 'arm', adv: true, kind: 'bool', parts: [{ sym: '🪨' }, 'Stein unter Greifer'] },   // braucht das Advanced-Modul
   cw:      { cat: 'arm', for: 'arm', parts: ['drehe 90°', { sym: '↻' }] },
-  drill:   { cat: 'bohrer', for: 'drill', parts: ['bohren', { sym: '⛏' }] },
+  drill:   { cat: 'bohrer', for: 'drill', old: true, parts: ['bohren', { sym: '⛏' }] },   // alter Block (nicht mehr in der Palette, alte Programme laufen weiter)
+  drillon: { cat: 'bohrer', for: 'drill', parts: ['Bohrer starten', { sym: '⛏' }] },
+  drilloff: { cat: 'bohrer', for: 'drill', parts: ['Bohrer stoppen', { sym: '⏹' }] },
+  dprog:   { cat: 'bohrer', for: 'drill', kind: 'num', parts: ['gebohrt %'] },                      // Messwert: Fortschritt des aktuellen Steinstücks (0–100)
+  dstone:  { cat: 'bohrer', for: 'drill', kind: 'num', parts: ['Anzahl Steine im Lager'] },         // Messwert: Steinstücke auf dem Bohrer (0 oder 1)
   goto:    { cat: 'robo', for: 'robot', parts: ['gehe zu', { sym: '➜' }, { opt: 'mode', o: 'ROBOT_GOALS' }] },
   gopt:    { cat: 'robo', for: 'robot', parts: ['gehe zu', { sym: '➜' }, { pt: true }] },
   chop:    { cat: 'robo', for: 'robot', parts: ['Baum fällen', { sym: '🪓' }] },
@@ -33,9 +37,9 @@ const BLOCKS = {
   ison:    { cat: 'schalten', for: 'switch', kind: 'bool', parts: [{ tgt: 'mid' }, 'ist an'] },
   wait:    { cat: 'steuerung', parts: ['warte', { k: 's', d: '1', dec: true }, 'Sekunden'] },
   repeat:  { cat: 'steuerung', parts: ['wiederhole', { k: 'n', d: '4' }, 'mal'], body: true },
-  forever: { cat: 'steuerung', parts: ['wiederhole fortlaufend'], body: true },
+  forever: { cat: 'steuerung', old: true, parts: ['wiederhole fortlaufend'], body: true },   // alt: heute „wiederhole“ mit Auswahl „fortlaufend“
   if:      { cat: 'steuerung', parts: ['falls', { c: 'cond' }, 'dann'], body: true },
-  ifelse:  { cat: 'steuerung', parts: ['falls', { c: 'cond' }, 'dann'], body: true, body2: true, mid: 'sonst' },
+  ifelse:  { cat: 'steuerung', old: true, parts: ['falls', { c: 'cond' }, 'dann'], body: true, body2: true, mid: 'sonst' },   // alt: heute „falls“ mit + → sonst
   // Vergleiche (Sechseck) – passen in das Feld von „falls“
   gt:      { cat: 'operatoren', kind: 'bool', parts: [{ k: 'a', d: '0', any: true }, '>', { k: 'b', d: '0', any: true }] },
   lt:      { cat: 'operatoren', kind: 'bool', parts: [{ k: 'a', d: '0', any: true }, '<', { k: 'b', d: '0', any: true }] },
@@ -51,8 +55,9 @@ const BLOCKS = {
   changevar: { cat: 'variablen', parts: ['ändere', { v: 'vid' }, 'um', { k: 'n', d: '1', any: true }] },
   call:    { cat: 'funktionen', parts: [] },          // Name kommt von der Funktion
 };
-const isRep = op => !!BLOCKS[op].kind;               // Wert- oder Bedingungsblock (kein Stapelblock)
-const TRIGGERS = { start: '▶ Start geklickt', idle: '⏳ im Leerlauf', horn: '📡 Signal empfangen', meas: '📊 Messwert', stone: '🪨 Stein unter dem Greifarm' };
+const isRep = op => !!BLOCKS[op].kind;
+const CMP_OPS = { lt: '<', gt: '>', eq: '=' };   // Vergleiche – im Programm per Auswahl wechselbar               // Wert- oder Bedingungsblock (kein Stapelblock)
+const TRIGGERS = { start: '▶ Start geklickt', idle: '⏳ nichts läuft', horn: '📡 Signal empfangen', meas: '📊 Messwert', stone: '🪨 Stein unter dem Greifarm' };
 const TRIGGER_FOR = { meas: ['meter'], stone: ['arm'] };
 const trigUse = k => k === 'meas' ? MEAS_USE : k === 'stone' ? ADV_USE : k === 'idle' ? IDLE_USE : 0;   // Überwachen kostet Strom pro Sekunde
 const trigCost = k => trigUse(k) ? [`⚡${trigUse(k)}/s`, `Überwachen braucht ${trigUse(k)} Strom pro Sekunde`] : k === 'start' ? [`⚡${START_COST}`, `Jeder Start kostet ${START_COST} Strom`] : null;
@@ -83,9 +88,11 @@ const optsOf = p => p.o === 'ROBOT_GOALS' ? ROBOT_GOALS : SWITCH_MODES;
 const varsOf = m => m.vars || (m.vars = []);
 const ENERGY_TYPES = new Set(['drill', 'arm', 'belt', 'horn', 'bat', 'meter', 'switch', 'robot', 'charge', 'saw']);   // Objekte mit Stromspeicher
 const varName = vid => { const v = progArm && varsOf(progArm).find(v => v.id === vid); return v ? v.name : '(gelöscht)'; };
-const kidsOf = b => [b.body, b.body2].filter(Boolean);
+// falls: b.elifs = [{ cond, body }] („sonst falls“), b.body2 = „sonst“ (bei „falls“ nur, wenn mit + hinzugefügt)
+const kidsOf = b => [b.body, ...(b.elifs || []).map(e => e.body), b.body2].filter(Boolean);
+const hasElse = b => b.op === 'ifelse' || Array.isArray(b.body2);
 // Standardwert eines Feldes (wenn ein Block herausgezogen wird)
-const slotDefault = (owner, key) => { const p = BLOCKS[owner.op].parts.find(p => p.k === key || p.c === key); return p && p.k ? p.d : null; };
+const slotDefault = (owner, key) => { if (!BLOCKS[owner.op]) return null; const p = BLOCKS[owner.op].parts.find(p => p.k === key || p.c === key); return p && p.k ? p.d : null; };
 const deepClone = o => JSON.parse(JSON.stringify(o));
 const funcsOf = m => m.funcs || (m.funcs = []);
 const funcName = fid => { const f = progArm && funcsOf(progArm).find(f => f.id === fid); return f ? f.name : '(gelöscht)'; };
@@ -96,6 +103,7 @@ const isLoose = sc => sc.trigger === 'none';   // freistehende Blöcke ohne Erei
 const energySym = () => progArm && progArm.type === 'robot' ? '⚙' : '⚡';   // Baumroboter: mechanische Energie
 const fmtCost = v => energySym() + (Math.round(v * 10) / 10).toString().replace('.', ',');
 function validNum(p, v) {
+  if (p.any && /^(true|false|wahr|falsch)$/i.test(String(v).trim())) return true;   // = 1 / 0
   if (p.any) return /^-?\d+([.,]\d+)?$/.test(String(v).trim()) && Math.abs(parseFloat(String(v).replace(',', '.'))) <= 1e6;
   if (!/^\d+([.,]\d+)?$/.test(String(v).trim())) return false;
   const n = parseFloat(String(v).replace(',', '.'));
@@ -121,10 +129,19 @@ function openProgram(m) {
   renderWs();
   shownEnergy = '';
   progRefreshRun();
+  try { localStorage.setItem(PROG_OPEN_KEY, String(m.id)); } catch (e) { /* egal */ }   // nach dem Neuladen wieder offen
 }
-function closeProgram() {
+const PROG_OPEN_KEY = 'gameAutomation-progOpen';
+function closeProgram(keep = false) {
   $('progModal').classList.add('hidden');
   progArm = null;
+  if (!keep) try { localStorage.removeItem(PROG_OPEN_KEY); } catch (e) { /* egal */ }
+}
+// beim Laden: war der Editor offen, wieder öffnen (gleiche Maschine)
+function reopenProgram() {
+  let id = null; try { id = localStorage.getItem(PROG_OPEN_KEY); } catch (e) { /* egal */ }
+  const m = id != null && machines.find(o => String(o.id) === id && PROGRAMMABLE.has(o.type));
+  if (m && !progLocked(m)) openProgram(m); else closeProgram();
 }
 $('progClose').onclick = closeProgram;
 $('progEnergy').addEventListener('click', e => { if (progArm && e.target.closest('[data-a="wind"]')) { windMachine(progArm); shownEnergy = ''; progTick(); } });
@@ -140,7 +157,7 @@ function progRefreshRun() {
   const pw = $('progPwr'), act = !progArm.disabled;
   pw.classList.toggle('on', act); pw.title = act ? 'Automatisierung an – ausschalten: Programme und Ereignisse starten nicht mehr (von Hand steuern geht weiter)' : 'Automatisierung aus – einschalten';
   pw.hidden = !CAN_TOGGLE(progArm);
-  b.textContent = on ? '■ Stopp' : sig ? (hasTrigger(progArm, 'idle') ? '⏳ wartet auf Leerlauf' : hasTrigger(progArm, 'meas') && !hasTrigger(progArm, 'horn') ? '📊 wartet auf Messwert' : hasTrigger(progArm, 'stone') && !hasTrigger(progArm, 'horn') ? '🪨 wartet auf Stein' : '📡 wartet auf Signal') : `▶ Start (⚡${START_COST})`;
+  b.textContent = on ? '■ Stopp' : sig ? (hasTrigger(progArm, 'idle') ? '⏳ wartet, bis nichts läuft' : hasTrigger(progArm, 'meas') && !hasTrigger(progArm, 'horn') ? '📊 wartet auf Messwert' : hasTrigger(progArm, 'stone') && !hasTrigger(progArm, 'horn') ? '🪨 wartet auf Stein' : '📡 wartet auf Signal') : `▶ Start (⚡${START_COST})`;
   b.classList.toggle('stop', on); b.classList.toggle('primary', !on);
   b.disabled = !!progArm.broken || (!on && sig);
   markError();
@@ -176,7 +193,16 @@ $('progPose').addEventListener('click', e => {
 // Teile eines Blocks (Text, Symbol, Zahlenfeld, Bedingungsfeld, Variablenwahl) in row einfügen
 function appendParts(row, b, parts, inPalette, onChange) {
   for (const p of parts) {
-    if (typeof p === 'string') { const s = document.createElement('span'); s.textContent = p; if (b.op === 'call') s.className = 'fn-call'; row.append(s); }
+    if (typeof p === 'string' && !inPalette && CMP_OPS[b.op] && Object.values(CMP_OPS).includes(p)) {   // Vergleich: < > = per Auswahl wechseln
+      const sel = document.createElement('select');
+      sel.className = 'var-sel cmp-sel'; sel.title = 'Vergleich wechseln';
+      for (const [op, t] of Object.entries(CMP_OPS)) sel.add(new Option(t, op));
+      sel.value = b.op;
+      sel.onchange = () => { b.op = sel.value; renderWs(); };
+      sel.addEventListener('pointerdown', e => e.stopPropagation());
+      row.append(sel);
+    }
+    else if (typeof p === 'string') { const s = document.createElement('span'); s.textContent = p; if (b.op === 'call') s.className = 'fn-call'; row.append(s); }
     else if (p.sym) { const s = document.createElement('span'); s.className = 'sym'; s.textContent = p.sym; row.append(s); }
     else if (p.pt) {                                  // Punkt in der Welt: Knopf → Editor zu, Feld anklicken, Editor wieder auf
       const btn = document.createElement('button');
@@ -184,7 +210,7 @@ function appendParts(row, b, parts, inPalette, onChange) {
       btn.title = 'Feld in der Welt anklicken';
       btn.disabled = inPalette;
       btn.addEventListener('pointerdown', e => e.stopPropagation());
-      btn.onclick = e => { e.stopPropagation(); const m = progArm; closeProgram(); startPick(m, b); };
+      btn.onclick = e => { e.stopPropagation(); const m = progArm; closeProgram(true); startPick(m, b); };
       row.append(btn);
     }
     else if (p.v) {                                   // Variable auswählen
@@ -222,6 +248,16 @@ function appendParts(row, b, parts, inPalette, onChange) {
       sel.disabled = inPalette;
       sel.title = 'Station, die über ein rotes Steuerkabel angeschlossen ist';
       sel.onchange = () => { b[p.tgt] = sel.value ? +sel.value : null; };
+      sel.addEventListener('pointerdown', e => e.stopPropagation());
+      row.append(sel);
+    }
+    else if (p.rmode) {                               // wiederhole: … mal / fortlaufend / bis …
+      const sel = document.createElement('select');
+      sel.className = 'var-sel rep-mode';
+      for (const [k, t] of Object.entries({ n: 'mal', forever: 'fortlaufend', until: 'bis' })) sel.add(new Option(t, k));
+      sel.value = b.mode || 'n';
+      sel.disabled = inPalette;
+      sel.onchange = () => { b.mode = sel.value; if (b.mode === 'n' && (b.n == null || typeof b.n === 'object' && !b.n)) b.n = '4'; renderWs(); };
       sel.addEventListener('pointerdown', e => e.stopPropagation());
       row.append(sel);
     }
@@ -297,7 +333,9 @@ function sigSelect(o, disabled) {
   return sel;
 }
 function blockRow(b, inPalette) {
-  const def = b.op === 'call' ? { parts: [{ sym: 'ƒ' }, funcName(b.fid)] } : BLOCKS[b.op], row = document.createElement('div');
+  const def = b.op === 'call' ? { parts: [{ sym: 'ƒ' }, funcName(b.fid)] }
+    : b.op === 'repeat' ? { parts: b.mode === 'forever' ? ['wiederhole', { rmode: true }] : b.mode === 'until' ? ['wiederhole', { rmode: true }, { c: 'cond' }] : ['wiederhole', { k: 'n', d: '4' }, { rmode: true }] }
+    : BLOCKS[b.op], row = document.createElement('div');
   row.className = 'blk-row';
   const cost = document.createElement('span');
   cost.className = 'blk-cost'; cost.title = b.op === 'wait' ? 'Energie: 1 pro Sekunde' : RATE_COST[b.op] ? 'Energie laufend pro Sekunde, solange gearbeitet wird' : 'Energie pro Ausführung';
@@ -326,13 +364,45 @@ function blockEl(b, inPalette) {
     body.className = 'blk-body';
     if (!inPalette) renderList(b.body, body);
     el.append(body);
-    if (BLOCKS[b.op].body2) {                         // „sonst“-Teil
-      const mid = document.createElement('div'); mid.className = 'blk-row blk-mid'; mid.textContent = BLOCKS[b.op].mid;
+    const isIf = b.op === 'if' || b.op === 'ifelse';
+    // Zeile „sonst falls …“ / „sonst“ mit ✕ (entfernt diesen Teil)
+    const midRow = (label, cond, remove) => {
+      const mid = document.createElement('div'); mid.className = 'blk-row blk-mid';
+      const nm = document.createElement('i'); nm.className = 'blk-notch'; mid.append(nm);   // Loch für die Nase darüber
+      const t = document.createElement('span'); t.textContent = label; mid.append(t);
+      if (cond) { mid.append(slotEl2(cond, 'cond', 'bool', inPalette, null)); const d = document.createElement('span'); d.textContent = 'dann'; mid.append(d); }
+      if (!inPalette) {
+        const x = document.createElement('button'); x.className = 'blk-x mid-x'; x.textContent = '✕'; x.title = `„${label}“ entfernen`;
+        x.onclick = e => { e.stopPropagation(); remove(); renderWs(); };
+        mid.append(x);
+      }
+      return mid;
+    };
+    const askDrop = list => !countBlocks(list) || confirm('Die Blöcke in diesem Teil werden gelöscht. Weiter?');
+    if (isIf) for (const e of b.elifs || []) {          // „sonst falls“-Teile
+      const body = document.createElement('div'); body.className = 'blk-body';
+      if (!inPalette) renderList(e.body, body);
+      el.append(midRow('sonst falls', e, () => { if (askDrop(e.body)) b.elifs = b.elifs.filter(o => o !== e); }), body);
+    }
+    if (isIf ? hasElse(b) : BLOCKS[b.op].body2) {      // „sonst“-Teil
       const body2 = document.createElement('div'); body2.className = 'blk-body';
       if (!inPalette) renderList(b.body2 || (b.body2 = []), body2);
-      el.append(mid, body2);
+      el.append(midRow('sonst', null, () => { if (!askDrop(b.body2)) return; if (b.op === 'ifelse') b.op = 'if'; delete b.body2; }), body2);
     }
     const foot = document.createElement('div'); foot.className = 'blk-foot';
+    const nf = document.createElement('i'); nf.className = 'blk-notch'; foot.append(nf);
+    if (isIf) {   // + : zuerst „sonst“, danach jedes Mal ein „sonst falls“ (vor dem „sonst“)
+      const add = document.createElement('button'); add.className = 'blk-add';
+      add.title = hasElse(b) ? '„sonst falls“ hinzufügen' : '„sonst“ hinzufügen';
+      if (inPalette) add.tabIndex = -1;
+      else add.onclick = e => {
+        e.stopPropagation();
+        if (!hasElse(b)) b.body2 = [];
+        else (b.elifs || (b.elifs = [])).push({ uid: newUid(), cond: null, body: [] });
+        renderWs();
+      };
+      foot.append(add);
+    }
     el.append(foot);
   }
   el.addEventListener('dragstart', e => {
@@ -378,6 +448,8 @@ function repEl(rep, ctx) {
   el.addEventListener('dragstart', e => {
     e.stopPropagation();
     dragData = ctx.palette ? { kind: 'newrep', rep, type: def.kind } : { kind: 'rep', rep, owner: ctx.owner, key: ctx.key, type: def.kind };
+    const r = el.getBoundingClientRect();   // wo der Block gepackt wurde – so liegt der gehaltene Block beim Ziehen
+    Object.assign(dragData, { el, gx: e.clientX - r.left, gy: e.clientY - r.top, gw: r.width, gh: r.height });
     e.dataTransfer.setData('text/plain', rep.op); e.dataTransfer.effectAllowed = 'copyMove';
     setTimeout(() => { document.body.classList.add('dragging', 'drag-' + def.kind); el.classList.add('dragging'); });
   });
@@ -387,6 +459,7 @@ function repEl(rep, ctx) {
   return el;
 }
 const fmtVal = v => String(Math.round((+v || 0) * 1000) / 1000).replace('.', ',');
+const sysValText = (op, m) => fmtVal(evalNum({ op }, m));
 // Feld in einem Block: nimmt passende Wert-/Bedingungsblöcke auf
 function slotEl2(owner, key, type, inPalette, onChange, inputOnly) {
   const s = document.createElement('span');
@@ -395,24 +468,7 @@ function slotEl2(owner, key, type, inPalette, onChange, inputOnly) {
   if (!inputOnly && v && typeof v === 'object') s.append(repEl(v, { owner, key }));
   else if (!inputOnly && type === 'bool') s.classList.add('empty');
   if (inPalette) return s;
-  s.addEventListener('dragover', e => {
-    const d = dragData;
-    if (!d || (d.kind !== 'rep' && d.kind !== 'newrep') || d.type !== type || (d.kind === 'rep' && d.owner === owner && d.key === key)) return;
-    if (d.kind === 'rep' && d.rep === owner) return;
-    e.preventDefault(); e.stopPropagation();
-    for (const o of document.querySelectorAll('.slot.over')) if (o !== s) o.classList.remove('over');
-    s.classList.add('over');
-  });
-  s.addEventListener('dragleave', () => s.classList.remove('over'));
-  s.addEventListener('drop', e => {
-    const d = dragData;
-    if (!d || (d.kind !== 'rep' && d.kind !== 'newrep') || d.type !== type) return;
-    e.preventDefault(); e.stopPropagation();
-    const val = d.kind === 'newrep' ? { ...deepClone(d.rep), uid: newUid() } : d.rep;
-    if (d.kind === 'rep') d.owner[d.key] = slotDefault(d.owner, d.key);   // aus dem alten Feld nehmen
-    owner[key] = val;
-    endDrag(); renderWs();
-  });
+  s._owner = owner; s._key = key; s._type = type;   // Ziel wird beim Ziehen nach Überlappung bestimmt (repTarget)
   return s;
 }
 function slotEl(list, i) {
@@ -549,7 +605,7 @@ function renderPalette() {
       for (const op of ['myenergy', 'energyof', ...(progArm.type === 'meter' ? ['mcons', 'mbat'] : [])]) {
         const w = document.createElement('div'); w.className = 'rep-pal';
         const el = repEl(newBlock(op), { palette: true });
-        if (op !== 'energyof') { const v = document.createElement('b'); v.className = 'var-val sys-val'; v.dataset.op = op; v.textContent = fmtVal(evalNum({ op }, progArm)); el.append(v); }
+        if (op !== 'energyof') { const v = document.createElement('b'); v.className = 'var-val sys-val'; v.dataset.op = op; v.textContent = sysValText(op, progArm); el.append(v); }
         w.append(el); pal.append(w);
       }
       for (const v of varsOf(progArm)) {
@@ -593,7 +649,7 @@ function renderPalette() {
       pal.append(add);
       continue;
     }
-    const ops = Object.keys(BLOCKS).filter(op => BLOCKS[op].cat === cat && !isRep(op) && (!BLOCKS[op].for || [].concat(BLOCKS[op].for).includes(progArm.type)) && (!BLOCKS[op].radio || canRadio(progArm)));
+    const ops = Object.keys(BLOCKS).filter(op => BLOCKS[op].cat === cat && !isRep(op) && !BLOCKS[op].old && (!BLOCKS[op].for || [].concat(BLOCKS[op].for).includes(progArm.type)) && (!BLOCKS[op].radio || canRadio(progArm)));
     if (cat === 'arm' && ADV_SLOT.has(progArm.type)) {   // mit Advanced-Chip: Bedingung „Stein unter Greifer“
       for (const op of ops) pal.append(blockEl(newBlock(op), true));
       if (!canAdv(progArm)) { const t = document.createElement('div'); t.className = 'pal-note'; t.textContent = 'Kein Advanced-Chip eingebaut (Popup → Module → Chip). Damit erkennt der Arm Steine unter dem Greifer.'; pal.append(t); }
@@ -620,6 +676,10 @@ function renderPalette() {
     }
     if (!ops.length) { h.remove(); continue; }
     for (const op of ops) pal.append(blockEl(newBlock(op), true));
+    if (cat === 'bohrer') for (const op of ['dprog', 'dstone']) {   // Mess-Blöcke (rund), ohne Wertanzeige
+      const w = document.createElement('div'); w.className = 'rep-pal';
+      w.append(repEl(newBlock(op), { palette: true })); pal.append(w);
+    }
   }
 }
 
@@ -650,6 +710,13 @@ function pickSlot(e) {
     const d2 = dy + (x < r.left - 12 ? 400 : 0) - Math.min(r.left, x) * 0.02;
     if (d2 < bd) { bd = d2; best = d; }
   }
+  // unter allem (freie Fläche unten) = neuer freistehender Stapel „ohne Ereignis“ (wird nicht ausgeführt).
+  // Die Vorschau-Lücke weiter oben schiebt das Ende nach unten – ihre Höhe zählt nicht mit.
+  const nl = dropSlots.find(d => d.s._loose);
+  if (nl && dropSel !== nl.s) {
+    const gap = dropSel ? dropSel.getBoundingClientRect().height : 0;
+    if (y > nl.s.getBoundingClientRect().top - gap + 16) best = nl;
+  }
   setDropSel(best && best.s);
 }
 function setDropSel(s) {
@@ -658,6 +725,8 @@ function setDropSel(s) {
   dropSel = s;
   if (!s) return;
   s.classList.add('over');
+  // ganz unten: schon beim Halten zeigen, dass die Blöcke freistehend (ohne Ereignis) landen
+  if (s._loose) { const tag = document.createElement('div'); tag.className = 'loose-tag'; tag.textContent = 'ohne Ereignis – wird nie ausgeführt'; s.append(tag); }
   // Vorschau = Form der gezogenen Blöcke, angedockt an den Block darüber
   for (const src of dragGhost) {
     const g = src.cloneNode(true);
@@ -774,7 +843,7 @@ const ctxTargets = uid => selected.has(uid) && selected.size > 1 ? topSelected()
 const blockFits = b => !BLOCKS[b.op] || ((!BLOCKS[b.op].for || [].concat(BLOCKS[b.op].for).includes(progArm.type)) && (!BLOCKS[b.op].radio || canRadio(progArm)));
 function fitsMachine(list) {   // unpassende Blöcke weglassen, auch im Inneren von Schleifen
   const out = list.filter(blockFits);
-  for (const b of out) { if (b.body) b.body = fitsMachine(b.body); if (b.body2) b.body2 = fitsMachine(b.body2); }
+  for (const b of out) { if (b.body) b.body = fitsMachine(b.body); if (b.body2) b.body2 = fitsMachine(b.body2); for (const e of b.elifs || []) e.body = fitsMachine(e.body); }
   return out;
 }
 const countBlocks = l => l.reduce((n, b) => n + 1 + kidsOf(b).reduce((m, k) => m + countBlocks(k), 0), 0);
@@ -880,7 +949,32 @@ addEventListener('keydown', e => {
     setSelection([]); renderWs();
   }
 });
-ws.addEventListener('dragover', e => { if (!dragData || dragData.kind === 'rep' || dragData.kind === 'newrep') return; e.preventDefault(); if (dragData.kind !== 'hat') pickSlot(e); });
+// Wert-/Bedingungsblock: Ziel ist das passende Feld, das der gehaltene Block am meisten überdeckt
+// (die Maus muss nicht darüber sein). Das Ziel bekommt einen deutlichen Rand.
+function repTarget(e) {
+  const d = dragData;
+  if (!e.clientX && !e.clientY) return d.target || null;   // Firefox meldet manchmal 0/0 – letztes Ziel behalten
+  const x0 = e.clientX - d.gx, y0 = e.clientY - d.gy, x1 = x0 + d.gw, y1 = y0 + d.gh;
+  let best = null, ba = 0;
+  for (const sl of ws.querySelectorAll('.slot.' + d.type)) {
+    if (!sl._owner || (d.el && d.el.contains(sl))) continue;           // nicht in sich selbst
+    const r = sl.getBoundingClientRect();
+    const a = Math.max(0, Math.min(x1, r.right) - Math.max(x0, r.left)) * Math.max(0, Math.min(y1, r.bottom) - Math.max(y0, r.top));
+    if (a > ba) { ba = a; best = sl; }
+  }
+  return best;
+}
+function setRepTarget(sl) {
+  if (dragData.target === sl) return;
+  if (dragData.target) dragData.target.classList.remove('over');
+  dragData.target = sl;
+  if (sl) sl.classList.add('over');
+}
+ws.addEventListener('dragover', e => {
+  if (!dragData) return;
+  if (dragData.kind === 'rep' || dragData.kind === 'newrep') { e.preventDefault(); setRepTarget(repTarget(e)); return; }
+  e.preventDefault(); if (dragData.kind !== 'hat') pickSlot(e);
+});
 // Firefox meldet beim Verlassen oft kein Ziel (relatedTarget = null): nur löschen, wenn die Maus wirklich draussen ist
 ws.addEventListener('dragleave', e => {
   if (e.relatedTarget && ws.contains(e.relatedTarget)) return;
@@ -891,6 +985,15 @@ ws.addEventListener('dragleave', e => {
 ws.addEventListener('drop', e => {
   e.preventDefault();
   if (!dragData) return;
+  if (dragData.kind === 'rep' || dragData.kind === 'newrep') {
+    const d = dragData, sl = repTarget(e) || d.target;
+    if (sl && !(d.kind === 'rep' && d.owner === sl._owner && d.key === sl._key)) {
+      const val = d.kind === 'newrep' ? { ...deepClone(d.rep), uid: newUid() } : d.rep;
+      if (d.kind === 'rep') d.owner[d.key] = slotDefault(d.owner, d.key);   // aus dem alten Feld nehmen
+      sl._owner[sl._key] = val;
+    }
+    endDrag(); renderWs(); return;
+  }
   if (!dropSel && dragData.kind !== 'hat') pickSlot(e);   // Vorschau verloren (z. B. Firefox) → an der Maus neu bestimmen
   const s = dropSel;
   if (dragData.kind === 'hat') {
@@ -901,9 +1004,27 @@ ws.addEventListener('drop', e => {
   if (s && s._loose) { const sc = newScript('none'); scriptsOf(progArm).push(sc); dropAt(sc.body, 0); }
   else if (s) dropAt(s._list, s._i); else { const l = mainList(); dropAt(l, l.length); }
 });
+// Fenster am rechten Rand breiter/schmaler ziehen (Breite wird gemerkt)
+{
+  const box = document.querySelector('#progModal .prog'), grip = $('progResize'), KEY = 'gameAutomation-progW';
+  const setW = w => { box.style.width = Math.round(clamp(w, 520, innerWidth - 40)) + 'px'; };
+  try { const w = +localStorage.getItem(KEY); if (w) setW(w); } catch (e) { /* egal */ }
+  grip.addEventListener('pointerdown', e => {
+    e.preventDefault(); grip.setPointerCapture(e.pointerId);
+    const x0 = e.clientX, w0 = box.getBoundingClientRect().width;
+    document.body.classList.add('prog-resizing');
+    const move = ev => setW(w0 + ev.clientX - x0);
+    const up = () => {
+      grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', up); grip.removeEventListener('pointercancel', up);
+      document.body.classList.remove('prog-resizing');
+      try { localStorage.setItem(KEY, String(parseInt(box.style.width))); } catch (e) { /* egal */ }
+    };
+    grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', up); grip.addEventListener('pointercancel', up);
+  });
+}
 // Block zurück in die Palette = löschen
 const pal = $('progPal');
-pal.addEventListener('dragover', e => { if (dragData && (dragData.kind === 'move' || dragData.kind === 'rep')) { e.preventDefault(); pal.classList.add('over'); setDropSel(null); } });
+pal.addEventListener('dragover', e => { if (dragData && (dragData.kind === 'move' || dragData.kind === 'rep')) { e.preventDefault(); pal.classList.add('over'); setDropSel(null); if (dragData.kind === 'rep') setRepTarget(null); } });
 pal.addEventListener('dragleave', e => { if (!pal.contains(e.relatedTarget)) pal.classList.remove('over'); });
 pal.addEventListener('drop', e => {
   e.preventDefault(); pal.classList.remove('over');
@@ -965,10 +1086,10 @@ function progTick() {
   if (on !== $('progRunBtn').classList.contains('stop')) progRefreshRun();
   const m = progArm;
   if (m.type === 'arm' && $('progPose')._sig !== poseSig(m)) renderPose();
-  const sig = [eSig(m), m.broken, !!m.disabled, !!m.pend, !!m.nopower, m.type, m.type === 'meter' ? evalNum({ op: 'mcons' }, m) + ',' + evalNum({ op: 'mbat' }, m) : ''].join('|');
+  const sig = [eSig(m), m.broken, !!m.disabled, !!m.pend, !!m.nopower, m.type, m.type === 'meter' ? evalNum({ op: 'mcons' }, m) + ',' + evalNum({ op: 'mbat' }, m) : m.type === 'drill' ? evalNum({ op: 'dprog' }, m) + ',' + evalNum({ op: 'dstone' }, m) : ''].join('|');
   if (sig !== shownEnergy) {
     shownEnergy = sig;
-    for (const v of document.querySelectorAll('#progPal .sys-val')) v.textContent = fmtVal(evalNum({ op: v.dataset.op || 'myenergy' }, m));
+    for (const v of document.querySelectorAll('#progPal .sys-val')) v.textContent = sysValText(v.dataset.op || 'myenergy', m);
     const el = $('progEnergy');
     el.classList.toggle('broken', !!m.broken);
     el.innerHTML = m.broken ? '⚠ Kaputt' : m.disabled ? '⏻ Ausgeschaltet'

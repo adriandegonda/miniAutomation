@@ -27,7 +27,7 @@ const DRILL_MIN = 5;                 // Bohren fängt erst an (bzw. nach Stromma
 const DRILL_RATE = 1.6;              // Bohren: Energie pro Sekunde (laufend) – 30 s × 1,6 = 48 pro Steinstück
 const CHOP_RATE = 0.5;               // Baum fällen: mechanische Energie pro Sekunde (laufend)
 const RATE_COST = { drill: DRILL_RATE, chop: CHOP_RATE };   // diese Blöcke verbrauchen laufend statt einmal
-const BLOCK_COST = { saw: 15, goto: 2, gopt: 2, chop: 0, drop: 2, charge: 0, swset: 2, grip: 3, release: 3, ccw: 4, cw: 4, drill: 0, horn: 5, wait: 1, repeat: 20, forever: 20, call: 1, if: 2, ifelse: 2, setvar: 1, changevar: 1 };   // warte: pro Sekunde
+const BLOCK_COST = { saw: 15, goto: 2, gopt: 2, chop: 0, drop: 2, charge: 0, swset: 2, grip: 3, release: 3, ccw: 4, cw: 4, drill: 0, drillon: 1, drilloff: 0, horn: 5, wait: 1, repeat: 20, forever: 20, call: 1, if: 2, ifelse: 2, setvar: 1, changevar: 1 };   // warte: pro Sekunde
 const SIG_HEAT_MAX = 10;              // Signale hintereinander: jedes wärmt um 1 – ab hier überhitzt der Sender
 const SIG_COOL = 0.6;                 // so schnell kühlt er ab (pro Sekunde) – alle 2 s ein Signal geht dauerhaft gut
 const HORN_RANGE = 6;                // so weit (in Feldern) senden Funkmodule
@@ -616,6 +616,22 @@ addEventListener('DOMContentLoaded', () => {
   if (t) { t.checked = ui.showCables; t.addEventListener('change', () => setShowCables(t.checked)); }
   const b = $('btnStopAll');
   if (b) b.addEventListener('click', () => { stopAll(); b.blur(); });
+  // Oben links: ℹ klappt die Steuerung auf/zu, ⚙ Kabel/Alles stoppen/Auslastung – nur eines offen, Zustand gemerkt
+  const HUD_KEY = 'gameAutomation-hud';
+  const setHud = id => {
+    document.querySelectorAll('#hud .hud-item').forEach(it => {
+      const on = it.dataset.p === id;
+      it.classList.toggle('open', on);
+      $(it.dataset.p).classList.toggle('hidden', !on);
+    });
+    try { localStorage.setItem(HUD_KEY, id || ''); } catch (e) { /* egal */ }
+  };
+  document.querySelectorAll('#hud .hud-item').forEach(it => {
+    const btn = it.querySelector('.hud-ic');
+    btn.addEventListener('click', () => { setHud(it.classList.contains('open') ? '' : it.dataset.p); btn.blur(); });
+  });
+  let hudStart = ''; try { hudStart = localStorage.getItem(HUD_KEY) || ''; } catch (e) { /* egal */ }
+  setHud(hudStart === 'help' || hudStart === 'sideBar' ? hudStart : '');
 });
 // Ein/Aus: jede Station (ausser Kiste) lässt sich ausschalten. Ausgeschaltet ist sie vom Netz getrennt,
 // leitet keinen Strom weiter, nimmt keinen auf, führt kein Programm aus und reagiert auf nichts.
@@ -1002,7 +1018,7 @@ function setActive(m, on) {
 }
 const offMsg = m => { toast(m.name + ' ist ausgeschaltet'); };
 // Knopf „Alles stoppen“: hält jedes laufende Programm an (Greifarme, Bohrer)
-const isRunning = m => !!(m.run || m.act || m.pend);
+const isRunning = m => !!(m.run || m.act || m.pend || m.dr);
 function stopAll() {
   const run = machines.filter(isRunning);
   for (const m of run) stopProgram(m);
@@ -1059,7 +1075,6 @@ addEventListener('keydown', e => {
   }
   if (k === 'm' && ui.hover && !ui.move && !ui.cable && !ui.tool) startMove(ui.hover);
   if (k === 'e') doE();   // E wirkt dort, wo der Hinweis „E …“ steht
-  if (k === 'p') resetGame();
   if (k === 'b' && !ui.edit) toggleBuild();
   if (k === 'l') { if (settings.editor || ui.edit) toggleEditor(); else toast('Level-Editor ist ausgeschaltet – im Menü unter ⚙ Einstellungen einschalten'); }
   if (k === ' ' && ui.popup) {
@@ -1701,7 +1716,7 @@ function openPopup(m) {
   renderPopup();
 }
 function closePopup() { ui.popup = null; $('popup').classList.add('hidden'); }
-const armRunning = m => !!(m.run || m.act || m.pend);
+const armRunning = m => !!(m.run || m.act || m.pend || m.dr);   // m.dr: Bohrer läuft (Block „Bohrer starten“)
 // was gegen „keine Energie“ hilft
 function powerHint(m) {
   if (m.type === 'belt') return 'Batterie-Station oder laufenden Dieselmotor ans Netz anschliessen';
@@ -1711,17 +1726,17 @@ function powerHint(m) {
 }
 function drillStatus(m) {
   if (m.broken) return 'Kaputt – reparieren!';
-  if (m.idleNoPow && !armRunning(m)) return `⚠ Keine Energie – „im Leerlauf“ startet nicht (${powerHint(m)})`;
-  if (m.nopower && m.act && m.act.act === 'drill') return `⚠ Zu wenig Energie – bohrt weiter ab ⚡${DRILL_MIN} (${powerHint(m)})`;
+  if (m.idleNoPow && !armRunning(m)) return `⚠ Keine Energie – „nichts läuft“ startet nicht (${powerHint(m)})`;
+  if (m.nopower && (m.dr || m.act && m.act.act === 'drill')) return `⚠ Zu wenig Energie – bohrt weiter ab ⚡${DRILL_MIN} (${powerHint(m)})`;
   if (m.pend || m.nopower) return `⚠ Keine Energie – wartet (${powerHint(m)})`;
-  if (m.act && m.act.act === 'drill') return 'Bohrt …';
+  if (m.dr || m.act && m.act.act === 'drill') return 'Bohrt …';
   if (armRunning(m)) return 'Programm läuft';
   if (!isRock(m.tx + DX[m.dir], m.ty + DY[m.dir])) return 'Kein Fels vor dem Bohrer';
   return hasBlocks(m) ? 'Gestoppt' : 'Kein Programm – mit E programmieren';
 }
 function armStatus(m) {
   if (m.broken) return 'Kaputt – reparieren!';
-  if (m.idleNoPow && !armRunning(m)) return `⚠ Keine Energie – „im Leerlauf“ startet nicht (${powerHint(m)})`;
+  if (m.idleNoPow && !armRunning(m)) return `⚠ Keine Energie – „nichts läuft“ startet nicht (${powerHint(m)})`;
   if (m.type === 'robot' && (m.pend || m.nopower)) return `⚠ Keine Energie – wartet (${powerHint(m)})`;
   if (m.type === 'arm' && m.nopower && !armRunning(m)) return `⚠ Keine Energie – erkennt keine Steine (${powerHint(m)})`;
   if (m.type === 'meter' && m.nopower) return `⚠ Keine Energie – überwacht nichts (${powerHint(m)})`;
@@ -1953,6 +1968,7 @@ function sawSlots(m) {
 }
 // Baumroboter: Fortschritt der Arbeit (Fällen) als Balken
 function workBar(m) {
+  if (m.dr) return `<div class="pp-bar work"><i style="width:${drillPct(m)}%"></i><span>⛏ Bohrer läuft … ${drillPct(m)} %${m.nopower ? ' · ⚡ wartet' : ''}</span></div>`;
   const a = m.act; if (!a || (a.act !== 'chop' && a.act !== 'drill')) return '';
   const f = clamp(a.t / a.dur, 0, 1), what = a.act === 'chop' ? '🪓 Fällt Baum' : '⛏ Bohrt';
   return `<div class="pp-bar work"><i style="width:${(f * 100).toFixed(1)}%"></i><span>${what} … ${Math.round(f * 100)} % · noch ${Math.ceil(a.dur - a.t)} s${m.nopower ? ' · ⚡ wartet' : ''}</span></div>`;
@@ -2158,7 +2174,7 @@ function breakMachine(m, why) {
   if (hasCell(m)) m.cell = 0;
   m.base = 0;
   if (m.type === 'diesel') { m.on = false; m.busy = false; }
-  if (m.type === 'drill') { m.prog = 0; m.pending = false; m.act = null; }
+  if (m.type === 'drill') { m.prog = 0; m.pending = false; m.act = null; m.dr = null; }
   if (m.type === 'arm' || m.type === 'robot') { m.errUid = m.cur; stopProgram(m); }
   setActive(m, false);   // kaputt → automatisch AUS (nach dem Reparieren bleibt es aus, wird aber weiter geladen)
   toast(`⚠ ${m.name}: ${why}`);
@@ -2223,9 +2239,10 @@ function updateHorn(m, dt) {
 function updateDrill(m, dt) {
   m.crank += (m.crankTo - m.crank) * Math.min(1, dt * 12);
   stepProgram(m);
-  const a = m.act;
-  m.busy = !!(a && a.act === 'drill');
   m.nopower = false;
+  drillMotor(m, dt);
+  const a = m.act;
+  m.busy = !!(a && a.act === 'drill') || !!(m.dr && m.dr.go);
   if (!a) return;
   if (a.act === 'drill') {   // Bohren braucht laufend Strom – ohne steht der Bohrer still
     // erst ab DRILL_MIN Strom (wieder) anfangen – sonst flackert er bei jedem bisschen Strom an und aus
@@ -2251,19 +2268,51 @@ function updateDrill(m, dt) {
   }
 }
 
+// Bohrer läuft (Block „Bohrer starten“): bohrt laufend Steinstück um Steinstück, bis „Bohrer stoppen“.
+// Das Programm läuft daneben weiter. Braucht laufend Strom wie beim Bohren; ohne Strom steht er still.
+function drillStart(m) {
+  if (!isRock(m.tx + DX[m.dir], m.ty + DY[m.dir])) { breakMachine(m, 'Kein Fels vor dem Bohrer'); return false; }
+  if (!m.dr) { m.dr = { t: 0, go: false }; m.crankTo += Math.PI / 2; }
+  return true;
+}
+function drillStop(m) { m.dr = null; m.prog = 0; m.busy = false; }
+function drillMotor(m, dt) {
+  const d = m.dr;
+  if (!d || m.broken || m.disabled) return;
+  if (!d.go && avail(m) >= DRILL_MIN) d.go = true;
+  if (d.go && avail(m) < DRILL_RATE * dt) d.go = false;
+  if (!d.go) { m.nopower = true; return; }
+  useEnergy(m, DRILL_RATE * dt);
+  d.t += dt;
+  m.prog = Math.min(1, d.t / DRILL_TIME);
+  const rx = (m.tx + DX[m.dir]) * T + T / 2, ry = (m.ty + DY[m.dir]) * T + T * 0.62;
+  m.dust = (m.dust || 0) - dt;
+  if (m.dust <= 0) { m.dust = 0.18; puff(rx - DX[m.dir] * 20, ry - DY[m.dir] * 14 - 8, 1, 'rgba(180,176,166,0.85)'); }
+  if (d.t < DRILL_TIME) return;
+  d.t = 0; m.prog = 0;
+  if (m.pending || !hasRoom(m.tx, m.ty)) { breakMachine(m, 'Kein Platz für das zweite Steinstück'); return; }
+  drillChunk(m);
+}
+const drillPct = m => Math.round((m.prog || 0) * 100);                       // Messwert „gebohrt %“
+
 /* Greifarm: Programm läuft als Generator, jeder Schritt liefert eine Aktion mit Dauer und Energiekosten */
 const TURN_TIME = 1.75;  // Sekunden pro Vierteldrehung des Greifarms
-const ACT_DUR = { saw: SAW_TIME, goto: 1, chop: CHOP_TIME, drop: 0.8, charge: 1, swset: 0.4, grip: 1.0, release: 0.7, ccw: TURN_TIME, cw: TURN_TIME, horn: 0.7, drill: DRILL_TIME };
+const ACT_DUR = { saw: SAW_TIME, goto: 1, chop: CHOP_TIME, drop: 0.8, charge: 1, swset: 0.4, grip: 1.0, release: 0.7, ccw: TURN_TIME, cw: TURN_TIME, horn: 0.7, drill: DRILL_TIME, drillon: 0.3, drilloff: 0.3 };
 // Zahl aus einem Feld: fester Wert oder Variable
 function evalNum(v, m) {
   if (v && typeof v === 'object') {
     if (v.op === 'var') return +((m.vals || {})[v.vid] || 0);
     if (v.op === 'myenergy') return Math.floor(avail(m));
+    if (v.op === 'dprog') return m.type === 'drill' ? drillPct(m) : 0;
+    if (v.op === 'dstone') return m.type === 'drill' ? tileItems(m.tx, m.ty).length : 0;
     if (v.op === 'mcons' || v.op === 'mbat') { const p = meterPct(m, v.op === 'mcons' ? 'c' : 'b'); return p == null ? 0 : Math.round(p); }
     if (v.op === 'energyof') { const o = v.mid != null && byId(v.mid); return o ? Math.floor(CELL_SLOT.has(o.type) ? avail(o) : o.energy || 0) : 0; }
     return 0;
   }
-  const n = parseFloat(String(v ?? '').replace(',', '.'));
+  const str = String(v ?? '').trim().toLowerCase();
+  if (str === 'true' || str === 'wahr') return 1;     // true / false gehen auch (= 1 / 0)
+  if (str === 'false' || str === 'falsch') return 0;
+  const n = parseFloat(str.replace(',', '.'));
   return isFinite(n) ? n : 0;
 }
 // Bedingung: grösser / kleiner / gleich (leer = falsch)
@@ -2281,9 +2330,14 @@ function* exec(list, m, depth = 0) {
   for (const b of list) {
     if (b.op === 'repeat') {
       yield { uid: b.uid, act: 'wait', dur: 0, cost: BLOCK_COST.repeat };
-      const n = clamp(Math.floor(evalNum(b.n, m)), 0, 9999);
-      for (let i = 0; i < n; i++) { yield* exec(b.body, m, depth); yield { uid: b.uid, act: 'wait', dur: 0, cost: 0 }; }
-    } else if (b.op === 'forever') {
+      if (b.mode === 'forever') for (;;) { yield* exec(b.body, m, depth); yield { uid: b.uid, act: 'wait', dur: 0, cost: 0 }; }
+      else if (b.mode === 'until') {   // vor jeder Runde prüfen: erfüllt → fertig (leere Bedingung = nie erfüllt)
+        while (!evalBool(b.cond, m)) { yield* exec(b.body, m, depth); yield { uid: b.uid, act: 'wait', dur: 0, cost: 0 }; }
+      } else {
+        const n = clamp(Math.floor(evalNum(b.n, m)), 0, 9999);
+        for (let i = 0; i < n; i++) { yield* exec(b.body, m, depth); yield { uid: b.uid, act: 'wait', dur: 0, cost: 0 }; }
+      }
+    } else if (b.op === 'forever') {   // alter Block (heute: wiederhole ▾ fortlaufend)
       yield { uid: b.uid, act: 'wait', dur: 0, cost: BLOCK_COST.forever };
       for (;;) { yield* exec(b.body, m, depth); yield { uid: b.uid, act: 'wait', dur: 0, cost: 0 }; }
     } else if (b.op === 'wait') {
@@ -2291,8 +2345,16 @@ function* exec(list, m, depth = 0) {
       yield { uid: b.uid, act: 'wait', dur, cost: Math.round(dur * BLOCK_COST.wait * 10) / 10 };
     } else if (b.op === 'if' || b.op === 'ifelse') {
       yield { uid: b.uid, act: 'wait', dur: 0, cost: BLOCK_COST[b.op] };
-      if (evalBool(b.cond, m)) yield* exec(b.body, m, depth);       // Bedingung erst prüfen, wenn der Block dran ist
-      else if (b.op === 'ifelse') yield* exec(b.body2 || [], m, depth);
+      // Bedingung erst prüfen, wenn der Block dran ist; dann der Reihe nach „sonst falls“, zuletzt „sonst“
+      if (evalBool(b.cond, m)) yield* exec(b.body, m, depth);
+      else {
+        let done = false;
+        for (const e of b.elifs || []) {
+          yield { uid: b.uid, act: 'wait', dur: 0, cost: BLOCK_COST.if };
+          if (evalBool(e.cond, m)) { yield* exec(e.body || [], m, depth); done = true; break; }
+        }
+        if (!done && (b.op === 'ifelse' || Array.isArray(b.body2))) yield* exec(b.body2 || [], m, depth);
+      }
     } else if (b.op === 'setvar' || b.op === 'changevar') {
       yield { uid: b.uid, act: 'wait', dur: 0, cost: BLOCK_COST[b.op] };
       if (!(m.vars || []).some(v => v.id === b.vid)) { yield { uid: b.uid, act: 'fail', msg: 'Diese Variable gibt es nicht' }; return; }
@@ -2344,7 +2406,7 @@ function hornFrom(src, sig = 'A', pitch = 660) {
 // alle Signalnamen, die irgendwo vorkommen (für die Auswahllisten)
 function allSignals() {
   const set = new Set(['A']);
-  const walk = list => { for (const b of list) { if (b.op === 'horn') set.add(sigOf(b)); [b.body, b.body2].filter(Boolean).forEach(walk); } };
+  const walk = list => { for (const b of list) { if (b.op === 'horn') set.add(sigOf(b)); kidsOf(b).forEach(walk); } };
   for (const m of machines) {
     for (const sc of m.scripts || []) { if (sc.trigger === 'horn') set.add(sigOf(sc)); walk(sc.body); }
     for (const f of m.funcs || []) walk(f.body);
@@ -2385,7 +2447,7 @@ const IDLE_USE = 1;     // „Wenn im Leerlauf“ überwachen kostet Strom pro S
 function startProgram(m, kind = 'start', sig = 'A', resume = false) {
   if (m.broken) { toast('Erst reparieren!'); return; }
   if (m.disabled) { if (kind === 'start') offMsg(m); return; }
-  if (kind === 'start' && !hasTrigger(m, 'start')) { toast(m.name + (hasTrigger(m, 'meas') ? ' startet nur, wenn ein Messwert erreicht wird' : hasTrigger(m, 'idle') ? ' startet von selbst, sobald er im Leerlauf ist' : hasTrigger(m, 'stone') && !hasTrigger(m, 'horn') ? ' startet nur, wenn ein Stein unter dem Greifer liegt' : ' startet nur, wenn es ein Signal empfängt')); return; }
+  if (kind === 'start' && !hasTrigger(m, 'start')) { toast(m.name + (hasTrigger(m, 'meas') ? ' startet nur, wenn ein Messwert erreicht wird' : hasTrigger(m, 'idle') ? ' startet von selbst, sobald nichts mehr läuft' : hasTrigger(m, 'stone') && !hasTrigger(m, 'horn') ? ' startet nur, wenn ein Stein unter dem Greifer liegt' : ' startet nur, wenn es ein Signal empfängt')); return; }
   if (!hasBlocks(m, kind, kind === 'start' || kind === 'stone' || kind === 'idle' ? null : sig)) { if (kind === 'start') toast('Das Programm ist leer – mit E bearbeiten'); return; }
   if (kind === 'start' && !resume) {
     if (avail(m) < START_COST) { toast(`Zu wenig Energie zum Starten (⚡${START_COST}) – ${powerHint(m)}`); return; }
@@ -2400,7 +2462,7 @@ function stopProgram(m) {
   if (m.act && (m.act.act === 'ccw' || m.act.act === 'cw')) finishAct(m);
   m.run = null; m.act = null; m.cur = null; m.pend = null; m.drop = 0;
   if (m.type === 'robot') { m.walk = null; m.goalKey = null; m.nopower = false; }
-  if (m.type === 'drill') { m.prog = 0; m.busy = false; }
+  if (m.type === 'drill') { m.prog = 0; m.busy = false; m.dr = null; }
   progChanged();
 }
 const armTarget = m => ({ x: m.tx + DX[m.dir], y: m.ty + DY[m.dir] });
@@ -2476,6 +2538,8 @@ function stepProgram(m) {
         if (v.act === 'saw') { const why = sawProblem(m); if (why) { breakMachine(m, why); stopProgram(m); return; } }
         if (v.act === 'ccw' || v.act === 'cw') { m.act.a0 = m.ang; m.act.a1 = m.ang + (v.act === 'ccw' ? 1 : -1) * Math.PI / 2; }
         if (v.act === 'drill' && !isRock(m.tx + DX[m.dir], m.ty + DY[m.dir])) breakMachine(m, 'Kein Fels vor dem Bohrer');
+        if (v.act === 'drillon' && !drillStart(m)) return;
+        if (v.act === 'drilloff') drillStop(m);
         break;
       }
     }
@@ -2825,10 +2889,12 @@ function update(dt) {
       fx.splice(i, 1);
     }
   }
-  // Kamera folgt dem Spieler weich, bleibt in der Welt
-  const hw = W / 2 / cam.zoom, hh = H / 2 / cam.zoom;
-  let tx = MAP_W * T < hw * 2 ? MAP_W * T / 2 : clamp(player.x, hw - 40, MAP_W * T - hw + 40);
-  let ty = MAP_H * T < hh * 2 ? MAP_H * T / 2 : clamp(player.y - 20, hh - 60, MAP_H * T - hh + 40);
+  // Kamera folgt dem Spieler weich und bleibt stehen, wenn 3 Kacheln hinter dem Rand des Spielfelds sichtbar sind
+  // (in allen 4 Richtungen). Ist das Spielfeld samt Rand kleiner als das Bild, steht sie in der Mitte.
+  const hw = W / 2 / cam.zoom, hh = H / 2 / cam.zoom, CAM_PAD = 3 * T;
+  const camAxis = (p, half, size) => size + 2 * CAM_PAD <= half * 2 ? size / 2 : clamp(p, half - CAM_PAD, size - half + CAM_PAD);
+  let tx = camAxis(player.x, hw, MAP_W * T);
+  let ty = camAxis(player.y - 20, hh, MAP_H * T);
   if (progArm && modalOpen()) {
     const r = document.querySelector('#progModal .prog').getBoundingClientRect();
     const sx = (r.right + W) / 2;                   // Mitte der freien Fläche rechts vom Editor
@@ -4008,7 +4074,7 @@ function render() {
     if (!inView(m.tx, m.ty)) continue;
     // direkt auf der Oberkante des Objekts (je nach Höhe der Maschine)
     const mp = mpx(m), cx = mp.x + T / 2, Y = m.type === 'drill' ? mp.y + 3 : mp.y + T - (HIT_H[m.type] || 56) + 4;
-    if (m.type === 'drill' && m.act && m.act.act === 'drill') workBarAt(ctx, cx, Y - 18, m.prog || 0);   // Arbeitsbalken beim Bohren
+    if (m.type === 'drill' && (m.dr || m.act && m.act.act === 'drill')) workBarAt(ctx, cx, Y - 18, m.prog || 0);   // Arbeitsbalken beim Bohren
     let sym = null, col = '#e0782c';
     if (m.broken) { sym = '⚠'; col = '#d33a2f'; }
     else if (m.disabled) { sym = '⏻'; col = '#6b7383'; }
@@ -4197,7 +4263,7 @@ function updatePerf(work, gap, now) {
     const ms = perf.work / perf.n, fps = Math.round(1000 * perf.n / Math.max(1, perf.gap));
     const load = Math.min(100, Math.round(100 * perf.work / Math.max(1, perf.gap)));   // Anteil der Zeit, in der das Spiel rechnet
     const lvl = load >= 50 || fps < 40 ? 'high' : load >= 20 || fps < 55 ? 'mid' : 'low';
-    el.className = 'card side-perf ' + lvl;
+    el.className = 'side-perf ' + lvl;
     el.innerHTML = `<b>${{ low: '● wenig', mid: '● mittel', high: '● viel' }[lvl]}</b><span>CPU ${load}% · ${ms.toFixed(1)} ms · ${fps} FPS</span>`;
     el.title = `Browser-Auslastung durch das Spiel: ${load}% der Zeit am Rechnen (${ms.toFixed(1)} ms pro Bild, ${fps} Bilder/s)`;
   }
@@ -4221,6 +4287,15 @@ function frame(now) {
 }
 function resetGame() {
   keys.clear();
+  const lv = curLevel && levelsAll()[curLevel];   // gespieltes Level: alles (Maschinen, Gegenstände, Module …) wie beim Start laden
+  if (lv) {
+    if (!confirm(`„${curLevel}“ neu beginnen? Das Level wird so geladen wie beim Start – alles Gebaute und Programmierte geht verloren.`)) return;
+    if (ui.build) toggleBuild(false);
+    player.inv = []; dropHeld(); player.dir = { x: 0, y: 1 };
+    startWorld(lv, false, curLevel);
+    toast('Level neu begonnen');
+    return;
+  }
   if (!confirm('Ganzes Spiel zurücksetzen? Alle Maschinen, Programme und Steinstücke werden entfernt.')) return;
   machines = []; items = {}; cables = []; ctrls = []; rot = {}; stumps = {}; machinesChanged(); syncTrees(); nextId = 1; fx.length = 0; cancelCable();
   player.inv = []; loot = startLoot(); dropHeld();
@@ -4241,6 +4316,7 @@ addEventListener('DOMContentLoaded', () => {
   buildBar();
   renderInv();
   editorInit();
+  if (typeof reopenProgram === 'function') reopenProgram();   // Programm-Editor war offen → nach dem Neuladen wieder da
   $('inv').addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) { holdInv(+b.dataset.i); b.blur(); } });
   // Module aus dem Inventar auf einen Modul-Platz im Popup ziehen
   $('inv').addEventListener('dragstart', e => { const b = e.target.closest('[data-i]'); if (!b) return; invDrag = +b.dataset.i; e.dataTransfer.setData('text/plain', 'mod'); e.dataTransfer.effectAllowed = 'move'; });

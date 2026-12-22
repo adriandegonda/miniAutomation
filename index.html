@@ -15,19 +15,10 @@
   </script>
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>miniAutomation</title>
-  <link rel="stylesheet" href="style.css?v=202612221100">
+  <link rel="stylesheet" href="style.css?v=202612221900">
 </head>
 <body>
   <canvas id="game"></canvas>
-
-  <!-- Steuerung -->
-  <div id="help" class="card">
-    <div><span class="kbd">WASD</span> / <span class="kbd">←↑→↓</span> fahren</div>
-    <div><span class="kbd">B</span> Baumenü · <span class="kbd">R</span> drehen</div>
-    <div><span class="kbd">Klick</span> Maschine öffnen</div>
-    <div><span class="kbd">E</span> Aktion</div>
-    <button class="btn" id="btnReset" title="Alle Maschinen und Gegenstände entfernen">↺ Neu beginnen <span class="kbd">P</span></button>
-  </div>
 
   <!-- Level-Editor (L): Grösse, Felsen, Bäume, Kacheln löschen; Levels speichern und laden -->
   <div id="lvlEd" class="card lvl-ed hidden">
@@ -68,13 +59,28 @@
   <!-- Nachricht mitten im Bild: Startnachricht eines Levels, Ziel erreicht -->
   <div id="lvlMsg" class="card lvl-msg hidden"></div>
 
-  <!-- Leiste am linken Rand: Kabel ein-/ausblenden, alles stoppen, Auslastung -->
-  <div id="sideBar" class="side-bar">
-    <label id="cableSwitch" class="card side-switch" title="Kabel der Strommasten ein- oder ausblenden">
-      <input type="checkbox" id="cableToggle" checked><span class="sw"></span><span class="lbl">🔌 Kabel</span>
-    </label>
-    <button id="btnStopAll" class="card side-stop" title="Alle laufenden Programme anhalten">⏹ Alles stoppen</button>
-    <div id="perfInfo" class="card side-perf low" title="Browser-Auslastung durch das Spiel"><b>● …</b><span>wird gemessen</span></div>
+  <!-- Oben links: kleine Icons ℹ (Steuerung) und ⚙ (Kabel, alles stoppen, Auslastung) – Klick klappt auf/zu -->
+  <div id="hud" class="hud">
+    <div class="hud-item card" data-p="help">
+      <button class="hud-ic" id="hudHelp" title="Steuerung">ℹ</button>
+      <div id="help" class="hud-pane hidden">
+        <div><span class="kbd">WASD</span> / <span class="kbd">←↑→↓</span> fahren</div>
+        <div><span class="kbd">B</span> Baumenü · <span class="kbd">R</span> drehen</div>
+        <div><span class="kbd">Klick</span> Maschine öffnen</div>
+        <div><span class="kbd">E</span> Aktion</div>
+      </div>
+    </div>
+    <div class="hud-item card" data-p="sideBar">
+      <button class="hud-ic" id="hudSet" title="Kabel, alles stoppen, Auslastung">⚙</button>
+      <div id="sideBar" class="side-bar hud-pane hidden">
+        <label id="cableSwitch" class="side-switch" title="Kabel der Strommasten ein- oder ausblenden">
+          <input type="checkbox" id="cableToggle" checked><span class="sw"></span><span class="lbl">🔌 Kabel</span>
+        </label>
+        <button id="btnStopAll" class="side-stop" title="Alle laufenden Programme anhalten">⏹ Alles stoppen</button>
+        <button class="btn side-reset" id="btnReset" title="Level neu laden – so wie beim Start">↺ Neu beginnen</button>
+        <div id="perfInfo" class="side-perf low" title="Browser-Auslastung durch das Spiel"><b>● …</b><span>wird gemessen</span></div>
+      </div>
+    </div>
   </div>
 
   <!-- Inventar von Robo (Tab): getragene Module (Funkmodule, Batterien, Advanced) -->
@@ -89,6 +95,7 @@
   <!-- Programm-Editor (Greifarm) -->
   <div id="progModal" class="modal hidden">
     <div class="card prog">
+      <div class="prog-resize" id="progResize" title="Ziehen: Fenster breiter oder schmaler"></div>
       <div class="prog-head">
         <div class="ph-row">
           <b id="progTitle">Greifarm</b>
@@ -112,9 +119,9 @@
 
   <div id="toast"></div>
 
-  <script src="levels.js?v=202612221100"></script>
-  <script src="game.js?v=202612221100"></script>
-  <script src="power.js?v=202612221100"></script>
-  <script src="prog.js?v=202612221100"></script>
+  <script src="levels.js?v=202612221900"></script>
+  <script src="game.js?v=202612221900"></script>
+  <script src="power.js?v=202612221900"></script>
+  <script src="prog.js?v=202612221900"></script>
 </body>
 </html>
