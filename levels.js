@@ -46,7 +46,7 @@ const BUILTIN_LEVELS = {
     "tx": 3,
     "ty": 3,
     "short": "    Level 1    \nSTART ",
-    "long": "<font size=\"3\">Test<br>oke.&nbsp;</font>"
+    "long": "<font size=\"3\">Sammle 6 Steine</font>"
    },
    {
     "tx": 1,
@@ -109,7 +109,7 @@ const BUILTIN_LEVELS = {
     "ty": 3,
     "dir": 0,
     "short": "    Level 1    \nSTART ",
-    "long": "<font size=\"3\">Test<br>oke.&nbsp;</font>",
+    "long": "<font size=\"3\">Sammle 6 Steine</font>",
     "running": false
    },
    {

@@ -339,7 +339,7 @@ function blockRow(b, inPalette) {
   row.className = 'blk-row';
   const cost = document.createElement('span');
   cost.className = 'blk-cost'; cost.title = b.op === 'wait' ? 'Energie: 1 pro Sekunde' : RATE_COST[b.op] ? 'Energie laufend pro Sekunde, solange gearbeitet wird' : 'Energie pro Ausführung';
-  const showCost = () => { cost.textContent = b.op === 'wait' && (inPalette || typeof b.s === 'object') ? energySym() + '1/s' : RATE_COST[b.op] ? fmtCost(RATE_COST[b.op]) + '/s' : fmtCost(blockCost(b)); };
+  const showCost = () => { cost.textContent = b.op === 'wait' ? fmtCost(BLOCK_COST.wait) + '/s' : RATE_COST[b.op] ? fmtCost(RATE_COST[b.op]) + '/s' : fmtCost(blockCost(b)); };
   appendParts(row, b, def.parts, inPalette, showCost);
   showCost();
   row.append(cost);
@@ -402,6 +402,19 @@ function blockEl(b, inPalette) {
         renderWs();
       };
       foot.append(add);
+      // − : den untersten Teil entfernen (zuerst „sonst“, dann das letzte „sonst falls“)
+      if (hasElse(b) || (b.elifs || []).length) {
+        const rm = document.createElement('button'); rm.className = 'blk-add blk-rm';
+        rm.title = hasElse(b) ? '„sonst“ entfernen' : 'letztes „sonst falls“ entfernen';
+        if (inPalette) rm.tabIndex = -1;
+        else rm.onclick = e => {
+          e.stopPropagation();
+          if (hasElse(b)) { if (!askDrop(b.body2)) return; if (b.op === 'ifelse') b.op = 'if'; delete b.body2; }
+          else { const last = b.elifs[b.elifs.length - 1]; if (!askDrop(last.body)) return; b.elifs.pop(); }
+          renderWs();
+        };
+        foot.append(rm);
+      }
     }
     el.append(foot);
   }
@@ -521,6 +534,7 @@ function renderWs() {
   // ganz unten ablegen = neuer freistehender Stapel
   const nl = document.createElement('div'); nl.className = 'blk-slot loose-new'; nl._loose = true;
   ws.append(nl);
+  noseColors(ws);
   markRunning(true);
   markError();
   for (const u of [...selected]) if (!findBlock(allRoot(), u)) selected.delete(u);
@@ -570,6 +584,20 @@ function measParts(sc) {
   const num = document.createElement('span'); num.className = 'meas-num'; num.append(inp, ' %');
   return [mk(METER_WHAT, 'what'), mk(METER_CMP, 'cmp'), num];
 }
+// Linie um eine Nase = Linie des Blocks, in dem sie steckt (sonst wechselt die Umrissfarbe mitten im Block)
+function noseColors(root) {
+  const cOf = el => el && el.style.getPropertyValue('--c');
+  const nextBlk = s => s && s.classList.contains('blk-slot') && s.nextElementSibling && s.nextElementSibling.classList.contains('blk') ? s.nextElementSibling : null;
+  for (const el of root.querySelectorAll('.blk')) {
+    let to = nextBlk(el.nextElementSibling);
+    if (!to && el.parentElement.classList.contains('blk-body')) to = el.parentElement.parentElement;   // letzter im Innenraum: Kerbe von „sonst“ / Fuss
+    el.style.setProperty('--nc', cOf(to) || cOf(el));
+    if (el.classList.contains('c')) for (const row of el.querySelectorAll(':scope > .blk-row')) {
+      const body = row.nextElementSibling, first = body && body.classList.contains('blk-body') && body.querySelector(':scope > .blk');
+      row.style.setProperty('--nc', cOf(first) || cOf(el));
+    }
+  }
+}
 function addScript(trigger) {
   scriptsOf(progArm).push(newScript(trigger));
   renderWs(); progRefreshRun();
@@ -579,7 +607,8 @@ function addScript(trigger) {
 function hatPaletteEl(trigger) {
   const el = document.createElement('div');
   el.className = 'blk hat'; el.draggable = true;
-  el.innerHTML = `<div class="blk-row">Wenn ${TRIGGERS[trigger]}${trigger === 'horn' ? ' <span class="sig-tag">A</span>' : ''}${trigger === 'meas' ? ` <span class="sig-tag">${measText({})}</span>` : ''}${useTag(trigger)}</div>`;
+  // sieht aus wie im Programm: Ereignis als Auswahl (hier gesperrt – nach dem Hineinziehen wählbar)
+  el.innerHTML = `<div class="blk-row">Wenn <select disabled tabindex="-1"><option>${TRIGGERS[trigger]}</option></select>${trigger === 'horn' ? ' <span class="sig-tag">A</span>' : ''}${trigger === 'meas' ? ` <span class="sig-tag">${measText({})}</span>` : ''}${useTag(trigger)}</div>`;
   el.addEventListener('dragstart', e => {
     dragData = { kind: 'hat', trigger };
     e.dataTransfer.setData('text/plain', 'hat');
@@ -595,7 +624,7 @@ function renderPalette() {
   const eh = document.createElement('div');
   eh.className = 'pal-cat'; eh.style.setProperty('--c', '#ffbf00'); eh.innerHTML = '<i></i>Ereignisse';
   pal.append(eh);
-  for (const k of triggersFor(progArm)) pal.append(hatPaletteEl(k));
+  { const ks = triggersFor(progArm); if (ks.length) pal.append(hatPaletteEl(ks.includes('start') ? 'start' : ks[0])); }   // nur ein Ereignis – im Programm per Auswahl wechseln
   for (const [cat, c] of Object.entries(BLOCK_CATS)) {
     const h = document.createElement('div');
     h.className = 'pal-cat'; h.style.setProperty('--c', c.color);
@@ -633,7 +662,8 @@ function renderPalette() {
       continue;
     }
     if (cat === 'operatoren') {
-      for (const op of ['gt', 'lt', 'eq']) { const w = document.createElement('div'); w.className = 'rep-pal'; w.append(repEl(newBlock(op), { palette: true })); pal.append(w); }
+      for (const op of ['gt']) {   // nur einer – < > = wird im Programm per Auswahl gewechselt
+        const w = document.createElement('div'); w.className = 'rep-pal'; w.append(repEl(newBlock(op), { palette: true })); pal.append(w); }
       continue;
     }
     if (cat === 'funktionen') {
@@ -675,6 +705,8 @@ function renderPalette() {
       continue;
     }
     if (!ops.length) { h.remove(); continue; }
+    if (cat === 'bohrer') { const t = document.createElement('div'); t.className = 'pal-note';
+      t.textContent = `Bohrer kostet während Betrieb ${fmtCost(DRILL_RATE)}/s`; pal.append(t); }
     for (const op of ops) pal.append(blockEl(newBlock(op), true));
     if (cat === 'bohrer') for (const op of ['dprog', 'dstone']) {   // Mess-Blöcke (rund), ohne Wertanzeige
       const w = document.createElement('div'); w.className = 'rep-pal';
@@ -881,21 +913,21 @@ ws.addEventListener('contextmenu', e => {
   let items;
   if (repEl && repEl._rep) {                                      // Wert / Bedingung in einem Feld
     const { owner, key } = repEl._rep;
-    items = [{ icon: '🗑', label: 'Entfernen', danger: true, run: () => { owner[key] = slotDefault(owner, key); renderWs(); } }];
+    items = [{ icon: TRASH_ICON, label: 'Entfernen', danger: true, run: () => { owner[key] = slotDefault(owner, key); renderWs(); } }];
   } else if (blkEl && blkEl._sc) {                                // Kopf eines Skripts
     const sc = blkEl._sc;
     items = [
       { icon: '⧉', label: 'Skript duplizieren', run: () => { const n = { ...deepClone(sc), id: newScript('start').id, body: cloneBlocks(sc.body), on: false }; const all = scriptsOf(progArm); all.splice(all.indexOf(sc) + 1, 0, n); renderWs(); progRefreshRun(); } },
       { icon: '📋', label: 'Einfügen am Anfang', disabled: !clip, run: () => pasteInto(sc.body, 0) },
       '-',
-      { icon: '🗑', label: 'Skript löschen', danger: true, run: () => { if (sc.body.length && !confirm('Dieses Skript mit allen Blöcken löschen?')) return; progArm.scripts = scriptsOf(progArm).filter(o => o !== sc); renderWs(); progRefreshRun(); } },
+      { icon: TRASH_ICON, label: 'Skript löschen', danger: true, run: () => { if (sc.body.length && !confirm('Dieses Skript mit allen Blöcken löschen?')) return; progArm.scripts = scriptsOf(progArm).filter(o => o !== sc); renderWs(); progRefreshRun(); } },
     ];
   } else if (blkEl && blkEl._fn) {                                // Kopf einer Funktion
     const f = blkEl._fn;
     items = [
       { icon: '📋', label: 'Einfügen am Anfang', disabled: !clip, run: () => pasteInto(f.body, 0) },
       '-',
-      { icon: '🗑', label: 'Funktion löschen', danger: true, run: () => { if (f.body.length && !confirm(`Funktion „${f.name}“ mit allen Blöcken löschen?`)) return; progArm.funcs = funcsOf(progArm).filter(o => o !== f); renderPalette(); renderWs(); } },
+      { icon: TRASH_ICON, label: 'Funktion löschen', danger: true, run: () => { if (f.body.length && !confirm(`Funktion „${f.name}“ mit allen Blöcken löschen?`)) return; progArm.funcs = funcsOf(progArm).filter(o => o !== f); renderPalette(); renderWs(); } },
     ];
   } else if (blkEl && blkEl.dataset.uid) {                        // Stapelblock
     const uid = blkEl.dataset.uid, us = ctxTargets(uid), many = us.length > 1;
@@ -910,7 +942,7 @@ ws.addEventListener('contextmenu', e => {
     ];
     if (!many && BLOCKS[r.b.op].body && kidsOf(r.b).some(k => k.length))
       items.push({ icon: '⬚', label: 'Nur Rahmen entfernen – Inhalt bleibt', run: () => { const t = findBlock(allRoot(), uid); t.list.splice(t.i, 1, ...kidsOf(t.b).flat()); setSelection([]); renderWs(); } });
-    items.push('-', { icon: '🗑', label: `${what} löschen`, key: 'Entf', danger: true, run: () => { for (const u of us) removeBlock(allRoot(), u); setSelection([]); renderWs(); } });
+    items.push('-', { icon: TRASH_ICON, label: `${what} löschen`, key: 'Entf', danger: true, run: () => { for (const u of us) removeBlock(allRoot(), u); setSelection([]); renderWs(); } });
   } else {                                                        // freie Fläche
     items = [
       { icon: '📋', label: 'Hier einfügen (freistehend)', disabled: !clip, run: () => { const sc = newScript('none'); scriptsOf(progArm).push(sc); pasteInto(sc.body, 0); } },

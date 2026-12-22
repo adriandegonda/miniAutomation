@@ -24,10 +24,10 @@ const AUTO_CAP = 3;                  // Fliessband / Greifarm legen höchstens s
 const CHEST_CAP = 10;                // Platz in einer Truhe
 // Energie pro Block des Greifarms
 const DRILL_MIN = 5;                 // Bohren fängt erst an (bzw. nach Strommangel wieder an), wenn so viel Strom da ist
-const DRILL_RATE = 1.6;              // Bohren: Energie pro Sekunde (laufend) – 30 s × 1,6 = 48 pro Steinstück
+const DRILL_RATE = 1;                // Bohren: Energie pro Sekunde (laufend) – 30 s × 1 = 30 pro Steinstück
 const CHOP_RATE = 0.5;               // Baum fällen: mechanische Energie pro Sekunde (laufend)
 const RATE_COST = { drill: DRILL_RATE, chop: CHOP_RATE };   // diese Blöcke verbrauchen laufend statt einmal
-const BLOCK_COST = { saw: 15, goto: 2, gopt: 2, chop: 0, drop: 2, charge: 0, swset: 2, grip: 3, release: 3, ccw: 4, cw: 4, drill: 0, drillon: 1, drilloff: 0, horn: 5, wait: 1, repeat: 20, forever: 20, call: 1, if: 2, ifelse: 2, setvar: 1, changevar: 1 };   // warte: pro Sekunde
+const BLOCK_COST = { saw: 15, goto: 2, gopt: 2, chop: 0, drop: 2, charge: 0, swset: 2, grip: 3, release: 3, ccw: 4, cw: 4, drill: 0, drillon: 8, drilloff: 0, horn: 5, wait: 1, repeat: 20, forever: 20, call: 1, if: 2, ifelse: 2, setvar: 1, changevar: 1 };   // warte: pro Sekunde
 const SIG_HEAT_MAX = 10;              // Signale hintereinander: jedes wärmt um 1 – ab hier überhitzt der Sender
 const SIG_COOL = 0.6;                 // so schnell kühlt er ab (pro Sekunde) – alle 2 s ein Signal geht dauerhaft gut
 const HORN_RANGE = 6;                // so weit (in Feldern) senden Funkmodule
@@ -482,6 +482,7 @@ const sigOf = x => (x && x.sig) || 'A';             // Name eines Signals (Skrip
 const trigKey = sc => sc.trigger === 'meas' ? sc.id : sigOf(sc);   // Signalname, beim Messwert-Ereignis das Skript selbst
 const hasTrigger = (m, k, sig) => scriptsOf(m).some(sc => sc.trigger === k && (sig == null || trigKey(sc) === sig));
 const hasBlocks = (m, k, sig) => scriptsOf(m).some(sc => sc.trigger !== 'none' && (!k || sc.trigger === k) && (sig == null || trigKey(sc) === sig) && sc.body.length);   // 'none' = lose Blöcke, laufen nie
+const TRASH_ICON = '<svg class="ico-trash" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4h11M6 4V2.6c0-.3.3-.6.6-.6h2.8c.3 0 .6.3.6.6V4M3.8 4l.7 9.4c0 .6.5 1.1 1.1 1.1h4.8c.6 0 1.1-.5 1.1-1.1L12.2 4M6.6 6.8v4.9M9.4 6.8v4.9"/></svg>';   // Papierkorb als Linien-Icon (statt Emoji)
 const MACHINE_NAMES = { source: 'Stromquelle', collector: 'Sammler', drill: 'Bohrmaschine', arm: 'Greifarm', chest: 'Kiste', mast: 'Mast', gen: 'Handgenerator', bat: 'Batterie', horn: 'Antenne', belt: 'Fliessband', diesel: 'Dieselmotor', meter: 'Messstation', switch: 'Schaltstation', saw: 'Sägewerk', robot: 'Baumroboter', charge: 'Ladestation', depot: 'Zwischenlager', sign: 'Tafel' };
 function newMachine(type, tx, ty, dir) {
   const m = { id: nextId++, type, tx, ty, dir, energy: 0, broken: false, repair: 0, crank: 0, crankTo: 0 };
@@ -543,6 +544,16 @@ function load() {
     loot = startLoot(); startBoardAnim(); return;
   }
   loadData(d);
+  refreshSigns();
+}
+// Tafeln des Levels: Text immer aus der aktuellen Level-Datei (ein alter Spielstand behält sonst den alten Text)
+function refreshSigns() {
+  const lv = curLevel && levelsAll()[curLevel]; if (!lv || !Array.isArray(lv.machines)) return;
+  for (const m of machines) {
+    if (m.type !== 'sign' || !m.locked) continue;
+    const s = lv.machines.find(o => o.type === 'sign' && o.tx === m.tx && o.ty === m.ty); if (!s) continue;
+    for (const k of ['short', 'long', 'align', 'finish']) if (k in s) m[k] = s[k]; else delete m[k];
+  }
 }
 // Spielstand übernehmen (aus dem Speicher oder beim Rückgängigmachen im Editor)
 function loadData(d) {
@@ -859,6 +870,7 @@ function dropSpot(tx, ty) {
   return pileSpot(tx, ty, (items[key(tx, ty)] || []).length);
 }
 function doE() {
+  if ($('lvlMsg')._sign && !$('lvlMsg').classList.contains('hidden')) { closeSign(); return; }   // Tafel offen: E schliesst sie wieder
   const a = eAction(); if (!a) return;
   if (a.k === 'prog') { openProgram(a.m); return; }
   if (a.k === 'open') { if (ui.popup === a.m) closePopup(); else openPopup(a.m); return; }
@@ -1349,6 +1361,7 @@ function placePlayer() {
 // neues Spiel auf einem Gelände (Level laden)
 function startWorld(t, std = t === DEFAULT_TERRAIN, name = '') {
   edUndo.length = 0; edRedo.length = 0; if (typeof edUndoBtns === 'function') edUndoBtns();
+  closeSign();   // offene Tafel gehört zum alten Level
   curLevel = std ? '' : name;   // std: eingebautes Standard-Level (mit allen Modulen am Boden)
   machines = []; items = {}; ipos = {}; cables = []; ctrls = []; rot = {}; stumps = {}; nextId = 1; fx.length = 0; cancelCable();
   applyTerrain(t);
@@ -1377,7 +1390,7 @@ function levelAutoStart() {
 }
 // Nachricht mitten im Bild (Startnachricht, Ziel erreicht); go = Knopf „weiter“ (z. B. nächstes Level)
 function showLevelMsg(icon, text, go = null, opt = {}) {
-  const el = $('lvlMsg');
+  const el = $('lvlMsg'); el._sign = null;
   el.innerHTML = `${icon ? `<div class="lm-icon">${icon}</div>` : ''}<div class="lm-text"></div><div class="lm-btns">${go ? `<button class="btn solid" data-a="go">${go.stars ? '' : '▶ '}${go.label}</button>` : ''}<button class="btn" data-a="ok">${opt.okLabel || (go ? 'Hierbleiben' : 'OK')}</button></div>`;
   el.querySelector('.lm-text').innerHTML = cleanRich(text);
   el.querySelector('.lm-text').style.textAlign = alignOf(opt.align);   // formatiert (fett, Farbe, Grösse …)
@@ -1829,7 +1842,7 @@ function renderPopup() {
   const el = document.createElement('div');   // erst hier aufbauen, dann nur Unterschiede übernehmen
   const off = isOff(m);
   real.classList.toggle('off', !!m.disabled);
-  const head = `<div class="pp-head"><b>${m.name}</b>${isLocked(m) ? '<span class="pp-lock" title="Im Level festgelegt: nicht abbauen, verschieben oder drehen">🔒</span>' : '<button class="mini del" data-a="del" title="Abbauen">🗑</button><button class="mini mv" data-a="move" title="Verschieben (M)">✥</button>'}<button class="mini x" data-a="close">✕</button></div>`
+  const head = `<div class="pp-head"><b>${m.name}</b>${isLocked(m) ? '<span class="pp-lock" title="Im Level festgelegt: nicht abbauen, verschieben oder drehen">🔒</span>' : '<button class="mini del" data-a="del" title="Abbauen">' + TRASH_ICON + '</button><button class="mini mv" data-a="move" title="Verschieben (M)">✥</button>'}<button class="mini x" data-a="close">✕</button></div>`
     + (CAN_TOGGLE(m) && off && !PROGRAMMABLE.has(m.type) ? '<div class="pp-off">⏻ Ausgeschaltet – gibt keinen Strom ab und leitet nicht weiter</div>' : '');
   if (m.type === 'mast' || m.type === 'gen' || m.type === 'bat' || m.type === 'diesel' || m.type === 'source') { renderPowerPopup(m, el, head); el.insertAdjacentHTML('beforeend', cableListHtml(m)); morphChildren(real, el); real._sig = popupSig(m); return; }
   const err = m.broken && m.error ? `<div class="pp-err">⚠ ${m.error}</div>` : '';
@@ -2192,6 +2205,7 @@ function puff(x, y, n, col = 'rgba(200,190,170,0.8)') {
 
 function updatePlayer(dt) {
   updateWork(dt);
+  checkSign();
   let mx = 0, my = 0;
   if (keys.has('a') || keys.has('arrowleft')) mx -= 1;
   if (keys.has('d') || keys.has('arrowright')) mx += 1;
@@ -3775,9 +3789,18 @@ function drawSign0(c, m) {
 function readSign(m) {
   if (signSealed(m)) { toast('🔒 Die Tafel ist versperrt'); return; }
   const txt = !richEmpty(m.long) ? m.long : (m.short || '').trim() ? asRich(m.short) : '';
-  if (m.finish) { showLevelMsg('', txt || 'Level abschliessen?', { label: '🏁 Level abschliessen', stars: true, run: finishLevel }, { okLabel: 'Schliessen', align: m.align }); return; }
+  if (m.finish) { showLevelMsg('', txt || 'Level abschliessen?', { label: '🏁 Level abschliessen', stars: true, run: finishLevel }, { okLabel: 'Schliessen', align: m.align }); $('lvlMsg')._sign = m; return; }
   if (!txt) { toast('Auf der Tafel steht nichts'); return; }
   showLevelMsg('', txt, null, { align: m.align });
+  $('lvlMsg')._sign = m;
+}
+// Tafel-Fenster schliessen (wegläuft oder neues Level) – andere Meldungen bleiben
+function closeSign() { const el = $('lvlMsg'); if (el._sign && el._busy !== true) { el._sign = null; el.classList.add('hidden'); } }
+function checkSign() {
+  const m = $('lvlMsg')._sign; if (!m) return;
+  if ($('lvlMsg').classList.contains('hidden')) { $('lvlMsg')._sign = null; return; }
+  const f = playerFoot();
+  if (!alive(m) || Math.hypot(f.x - (m.tx * T + T / 2), f.y - (m.ty * T + T / 2)) > 1.6 * T) closeSign();
 }
 
 /* Spieler: kleiner Roboter auf Raupen (wie der Roboter aus misGame) */
