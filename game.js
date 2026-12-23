@@ -176,7 +176,7 @@ function markSolved(name) {
 const terrainData = () => ({ w: MAP_W, h: MAP_H, rocks: [...rocks], trees: [...TREE_SPOTS], holes: [...holes],
   collectors: machines.filter(m => m.type === 'collector').map(m => ({ tx: m.tx, ty: m.ty, goal: colGoal(m) })),
   signs: machines.filter(m => m.type === 'sign').map(m => ({ tx: m.tx, ty: m.ty, short: m.short || '', long: m.long || '' })), intro: levelInfo.intro, ...(levelInfo.introAlign ? { introAlign: levelInfo.introAlign } : {}), ...(levelInfo.start ? { start: { ...levelInfo.start } } : {}), win: { ...levelInfo.win }, allow: levelInfo.allow ? [...levelInfo.allow] : null,
-  items: Object.fromEntries(Object.entries(items).filter(([k, a]) => a.length && !machineAt(...k.split(',').map(Number))).map(([k, a]) => [k, a.filter(it => ITEM_NAMES[it])])),
+  items: Object.fromEntries(Object.entries(items).filter(([k, a]) => { const om = a.length && machineAt(...k.split(',').map(Number)); return a.length && (!om || om.type === 'drill'); }).map(([k, a]) => [k, a.filter(it => ITEM_NAMES[it])])),
   loot: loot.map(l => ({ ...l })),
   ipos: Object.fromEntries(Object.entries(ipos).filter(([k, p]) => (items[k] || []).length && !machineAt(...k.split(',').map(Number))).map(([k, p]) => [k, p.slice(0, items[k].length)])) });
 // Level speichern: Gelände + alle Maschinen (ohne laufende Programme, Bänder leer, Sammler auf 0)
@@ -518,7 +518,7 @@ function machineData(m) {
       ? { id: m.id, type: m.type, name: m.name, tx: m.tx, ty: m.ty, dir: m.dir, broken: m.broken, repair: m.repair,
           scripts: scriptsOf(m), funcs: m.funcs || [], vars: m.vars || [], vals: m.vals || {}, manualSig: m.manualSig, manualPitch: m.manualPitch, running: armRunning(m) ? runTag(m) : false }
       : { id: m.id, type: m.type, name: m.name, tx: m.tx, ty: m.ty, dir: m.dir, broken: m.broken, repair: m.repair,
-          held: m.held, scripts: scriptsOf(m), funcs: m.funcs || [], vars: m.vars || [], vals: m.vals || {}, running: armRunning(m) ? runTag(m) : false }) }) };
+          held: m.held, ...(m.type === 'arm' && m.closed && !m.held ? { closed: true } : {}), scripts: scriptsOf(m), funcs: m.funcs || [], vars: m.vars || [], vals: m.vals || {}, running: armRunning(m) ? runTag(m) : false }) }) };
 }
 function saveData() {
   return {
@@ -617,7 +617,7 @@ function reviveMachine(s, d) {
     if (m.type === 'diesel' && /^Dieselgenerator /.test(m.name)) m.name = m.name.replace(/^Dieselgenerator /, 'Dieselmotor ');
     if (m.type === 'robot') { m.walk = null; m.goalKey = null; }
     if (m.type === 'drill' || m.type === 'horn' || m.type === 'meter' || m.type === 'switch' || m.type === 'robot' || m.type === 'saw') { m.prog = 0; delete m.running; if (runKind) { startProgram(m, runKind, runSig, true); m.sigCheck = false; } }
-    if (m.type === 'arm') { m.ang = m.dir * Math.PI / 2; m.closed = !!m.held; delete m.running; if (runKind) { startProgram(m, runKind, runSig, true); m.sigCheck = false; } }
+    if (m.type === 'arm') { m.ang = m.dir * Math.PI / 2; m.closed = !!m.held || m.closed === true; delete m.running; if (runKind) { startProgram(m, runKind, runSig, true); m.sigCheck = false; } }
   return m;
 }
 setInterval(save, 1500);
@@ -627,6 +627,11 @@ addEventListener('DOMContentLoaded', () => {
   if (t) { t.checked = ui.showCables; t.addEventListener('change', () => setShowCables(t.checked)); }
   const b = $('btnStopAll');
   if (b) b.addEventListener('click', () => { stopAll(); b.blur(); });
+  // Ton und Level-Editor: Schalter im ⚙-Feld oben links (nicht mehr im Menü)
+  const snd = $('soundToggle'), sndLbl = $('soundLbl'), ed = $('editorToggle');
+  const sndShow = () => { if (sndLbl) sndLbl.textContent = settings.sound ? '🔊 Ton' : '🔇 Ton'; };
+  if (snd) { snd.checked = !!settings.sound; sndShow(); snd.addEventListener('change', () => { setSetting('sound', snd.checked); sndShow(); toast(settings.sound ? '🔊 Ton an' : '🔇 Ton aus'); snd.blur(); }); }
+  if (ed) { ed.checked = !!settings.editor; ed.addEventListener('change', () => { setSetting('editor', ed.checked); toast(settings.editor ? '🗺 Level-Editor an – Taste L' : 'Level-Editor aus'); ed.blur(); }); }
   // Oben links: ℹ klappt die Steuerung auf/zu, ⚙ Kabel/Alles stoppen/Auslastung – nur eines offen, Zustand gemerkt
   const HUD_KEY = 'gameAutomation-hud';
   const setHud = id => {
@@ -1070,7 +1075,8 @@ addEventListener('keydown', e => {
   keys.add(k);
   if (e.repeat) return;
   if (e.key === 'Escape') {
-    if (ui.edit) toggleEditor(false);
+    if ($('lvlMsg')._sign && !$('lvlMsg').classList.contains('hidden')) closeSign();   // offene Tafel zuerst schliessen, Menü erst beim nächsten Esc
+    else if (ui.edit) toggleEditor(false);
     else if (ui.held != null) dropHeld();
     else if (ui.pick) cancelPick();
     else if (ui.move) cancelMove();
@@ -1088,7 +1094,7 @@ addEventListener('keydown', e => {
   if (k === 'm' && ui.hover && !ui.move && !ui.cable && !ui.tool) startMove(ui.hover);
   if (k === 'e') doE();   // E wirkt dort, wo der Hinweis „E …“ steht
   if (k === 'b' && !ui.edit) toggleBuild();
-  if (k === 'l') { if (settings.editor || ui.edit) toggleEditor(); else toast('Level-Editor ist ausgeschaltet – im Menü unter ⚙ Einstellungen einschalten'); }
+  if (k === 'l') { if (settings.editor || ui.edit) toggleEditor(); else toast('Level-Editor ist ausgeschaltet – oben links unter ⚙ einschalten'); }
   if (k === ' ' && ui.popup) {
     const m = ui.popup;
     if (m.type === 'gen') genPress(m);
@@ -1470,12 +1476,42 @@ function renderEdObj() {
     ${ck('locked', '🔒 Gesperrt', 'Im Spiel nicht abbauen, verschieben oder drehen')}
     ${PROGRAMMABLE.has(m.type) ? ck('progLock', '🔏 Programm gesperrt') + ck('autoStart', '▶ Start drücken beim Levelstart', 'Sobald das Level beginnt, startet das Programm – wie wenn man auf Start drückt') : ''}
     ${['cell', 'radio', 'adv'].some(k => MOD_SLOT[k].has(m.type)) ? `<div class="sg-lbl">Module <small>(Klick = eingebaut)</small></div><div class="ed-mods">${['cell', 'radio', 'adv'].filter(k => MOD_SLOT[k].has(m.type)).map(k => `<label class="ed-mod ${hasMod(m, k) ? 'on' : ''}" title="${hasMod(m, k) ? 'Eingebaut – Klick = ausbauen' : 'Nicht eingebaut – Klick = einbauen'}"><input type="checkbox" data-f="mod:${k}" ${hasMod(m, k) ? 'checked' : ''}>${MOD_ICON[k]} ${MOD_NAMES[k]}<i>${hasMod(m, k) ? '✓' : '+'}</i></label>`).join('')}</div>` : ''}
+    ${edStartHtml(m)}
     ${m.type === 'sign' ? `<div class="sg-lbl">Steht auf der Tafel</div><textarea class="ed-sgshort" data-f="short" rows="3" maxlength="60" placeholder="Kurz (bis 3 Zeilen)">${escHtml(m.short || '')}</textarea>
       <div class="sg-lbl">Mit E vor der Tafel lesen</div>${RT_BAR}<div class="rt" contenteditable="true" data-f="long" data-ph="Langer Text …">${cleanRich(m.long || '')}</div>` : ''}
     ${m.type === 'sign' ? ck('sealed', '⛔ Versperrt – langer Text erst lesbar, wenn freigeschaltet') + ck('finish', '🏁 Levelabschluss – Knopf „Level abschliessen“') : ''}
     ${m.type === 'collector' ? `<div class="lvl-row"><span>Ziel</span><input type="number" min="1" max="99999" data-f="goal" value="${colGoal(m)}"><small>Steine</small></div>
       <div class="lvl-row"><span>Dann freischalten</span><select data-f="unlock"><option value="">– nichts –</option>${others.map(o => `<option value="${o.id}" ${m.unlock === o.id ? 'selected' : ''}>${escHtml(o.name)} (${o.tx}, ${o.ty})${o.type === 'sign' && o.finish ? ' 🏁' : ''}</option>`).join('')}</select></div>` : ''}`;
   if (m.type === 'sign') rtAlignShow(el.querySelector('.rt-bar'), el.querySelector('[data-f="long"]'), m.align);
+}
+// Startzustand beim Levelbeginn / Neustart: Ausrichtung, Greifer, Federwerk, Batterie, Stein im Behälter
+const ED_DIRS = [[0, '→ rechts'], [1, '↑ oben'], [2, '← links'], [3, '↓ unten']];
+function edStartHtml(m) {
+  const rows = [];
+  if (m.type === 'arm') {
+    rows.push(`<div class="lvl-row"><span>Ausrichtung</span><select data-f="armdir">${ED_DIRS.map(([d, t]) => `<option value="${d}" ${m.dir === d ? 'selected' : ''}>${t}</option>`).join('')}</select></div>`);
+    rows.push(`<div class="lvl-row"><span>Hält</span><select data-f="held"><option value="">– nichts –</option>${Object.entries(ITEM_NAMES).map(([k, t]) => `<option value="${k}" ${m.held === k ? 'selected' : ''}>${t}</option>`).join('')}</select></div>`);
+    rows.push(`<label class="lvl-ck" title="Mit einem Gegenstand ist der Greifer immer zu"><input type="checkbox" data-f="armclosed" ${m.closed || m.held ? 'checked' : ''} ${m.held ? 'disabled' : ''}>✊ Greifer geschlossen</label>`);
+  }
+  if (m.type === 'drill') rows.push(`<label class="lvl-ck"><input type="checkbox" data-f="dstone" ${tileItems(m.tx, m.ty).includes('stone') ? 'checked' : ''}>🪨 Steinstück im Behälter</label>`);
+  if (CRANK.has(m.type)) rows.push(`<div class="lvl-row"><span>🔧 Energie manuell</span><input type="number" min="0" max="100" data-f="mech" value="${Math.round(m.mech || 0)}"><small>/ 100</small></div>`);
+  if (CELL_SLOT.has(m.type) && hasCell(m)) rows.push(`<div class="lvl-row"><span>⚡ Energie elektrisch</span><input type="number" min="0" max="${CELL_CAP}" data-f="cellE" value="${Math.round(m.cell || 0)}"><small>/ ${CELL_CAP}</small></div>`);
+  else if (CELL_SLOT.has(m.type) && (m.type === 'arm' || m.type === 'drill')) rows.push(`<div class="lvl-row"><small>⚡ Energie elektrisch: erst Batterie einbauen</small></div>`);
+  return rows.length ? `<div class="sg-lbl">Startzustand <small>(beim Levelstart)</small></div>${rows.join('')}` : '';
+}
+function edStartSet(m, f, t) {
+  if (f === 'armdir') { m.dir = clamp(+t.value || 0, 0, 3); m.ang = m.dir * Math.PI / 2; return true; }
+  if (f === 'held') { m.held = t.value || null; m.closed = !!m.held; return true; }
+  if (f === 'armclosed') { m.closed = t.checked || !!m.held; return true; }
+  if (f === 'dstone') {
+    const a = tileItems(m.tx, m.ty);
+    if (t.checked) { if (!a.includes('stone') && hasRoom(m.tx, m.ty)) a.push('stone'); }
+    else items[key(m.tx, m.ty)] = a.filter(it => it !== 'stone');
+    m.pending = false; return true;
+  }
+  if (f === 'mech') { m.mech = clamp(Math.round(+t.value || 0), 0, 100); return true; }
+  if (f === 'cellE') { if (hasCell(m)) m.cell = clamp(Math.round(+t.value || 0), 0, CELL_CAP); return true; }
+  return false;
 }
 function editorInit() {
   $('lvlObj').addEventListener('click', e => { if (e.target.closest('[data-f="close"]')) { ui.edSel = null; renderEditor(); } });
@@ -1502,6 +1538,7 @@ function editorInit() {
       if (k === 'cell') m.cell = t.checked ? CELL_CAP : null; else m[k] = t.checked;
       modsChanged(m); $('lvlObjIn')._id = null; renderEditor(); return;
     }
+    if (edStartSet(m, f, t)) { $('lvlObjIn')._id = null; renderEditor(); return; }
     if (e.target.type === 'checkbox') { if (e.target.checked) m[f] = true; else delete m[f]; if (f === 'sealed' || f === 'locked' || f === 'progLock') delete m.freed; }
     if (f === 'goal') { m.goal = clamp(Math.round(+e.target.value || 1), 1, 99999); levelWon = false; }
     if (f === 'unlock') { if (e.target.value) m.unlock = +e.target.value; else delete m.unlock; delete m.unlocked; }
@@ -4217,29 +4254,12 @@ function openMenu() {
         <button class="btn primary" data-m="close">▶ Weiterspielen</button>
         <button class="btn solid small" data-m="reset">↺ Neu beginnen</button>
       </div>
-      <div class="menu-set">
-        <button class="set-open" data-m="set"><span>⚙</span> Einstellungen <i>›</i></button>
-        <div class="set-card">
-          <button class="set-row ${settings.sound ? 'on' : ''}" data-m="sound" title="Ton ein- oder ausschalten">
-            <span class="set-ic" data-ic="sound">${settings.sound ? '🔊' : '🔇'}</span>
-            <span class="set-txt"><b>Ton</b><small>Geräusche und Signale</small></span>
-            <span class="set-sw"><i></i></span>
-          </button>
-          <button class="set-row ${settings.editor ? 'on' : ''}" data-m="editor" title="Level-Editor freischalten">
-            <span class="set-ic">🗺</span>
-            <span class="set-txt"><b>Level-Editor</b><small>Levels bauen · Taste <kbd>L</kbd></small></span>
-            <span class="set-sw"><i></i></span>
-          </button>
-        </div>
-      </div>
       <div class="menu-imp"><button class="menu-imp-btn" data-m="imp">Impressum</button><div class="menu-imp-text">Entwicklung: Adrian Degonda</div></div>
     </div></div>`;
   m.addEventListener('mousedown', e => { if (e.target === m) closeMenu(); });
   m.addEventListener('click', e => {
     const b = e.target.closest('[data-m]'); if (!b) return;
     if (b.dataset.m === 'close') closeMenu();
-    if (b.dataset.m === 'set') m.querySelector('.menu-set').classList.toggle('open');
-    if (b.dataset.m === 'sound' || b.dataset.m === 'editor') { const k = b.dataset.m; setSetting(k, !settings[k]); b.classList.toggle('on', settings[k]); const ic = b.querySelector('[data-ic="sound"]'); if (ic) ic.textContent = settings.sound ? '🔊' : '🔇'; toast(k === 'sound' ? (settings.sound ? '🔊 Ton an' : '🔇 Ton aus') : (settings.editor ? '🗺 Level-Editor an – Taste L' : 'Level-Editor aus')); }
     if (b.dataset.m === 'imp') m.querySelector('.menu-imp').classList.toggle('open');
     if (b.dataset.m === 'keys') m.querySelector('.menu-card').classList.toggle('keys-all');
     if (b.dataset.m === 'reset') { closeMenu(); resetGame(); }

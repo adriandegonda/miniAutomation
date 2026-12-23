@@ -15,7 +15,7 @@
   </script>
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>miniAutomation</title>
-  <link rel="stylesheet" href="style.css?v=202612222230">
+  <link rel="stylesheet" href="style.css?v=202612231130">
 </head>
 <body>
   <canvas id="game"></canvas>
@@ -71,10 +71,16 @@
       </div>
     </div>
     <div class="hud-item card" data-p="sideBar">
-      <button class="hud-ic" id="hudSet" title="Kabel, alles stoppen, Auslastung">⚙</button>
+      <button class="hud-ic" id="hudSet" title="Einstellungen: Kabel, Ton, Level-Editor, alles stoppen, Auslastung">⚙</button>
       <div id="sideBar" class="side-bar hud-pane hidden">
         <label id="cableSwitch" class="side-switch" title="Kabel der Strommasten ein- oder ausblenden">
           <input type="checkbox" id="cableToggle" checked><span class="sw"></span><span class="lbl">🔌 Kabel</span>
+        </label>
+        <label class="side-switch" title="Geräusche und Signale ein- oder ausschalten">
+          <input type="checkbox" id="soundToggle" checked><span class="sw"></span><span class="lbl" id="soundLbl">🔊 Ton</span>
+        </label>
+        <label class="side-switch" title="Level-Editor freischalten – danach Taste L">
+          <input type="checkbox" id="editorToggle"><span class="sw"></span><span class="lbl">🗺 Level-Editor <span class="kbd">L</span></span>
         </label>
         <button id="btnStopAll" class="side-stop" title="Alle laufenden Programme anhalten">⏹ Alles stoppen</button>
         <button class="btn side-reset" id="btnReset" title="Level neu laden – so wie beim Start">↺ Neu beginnen</button>
@@ -119,9 +125,9 @@
 
   <div id="toast"></div>
 
-  <script src="levels.js?v=202612222230"></script>
-  <script src="game.js?v=202612222230"></script>
-  <script src="power.js?v=202612222230"></script>
-  <script src="prog.js?v=202612222230"></script>
+  <script src="levels.js?v=202612231130"></script>
+  <script src="game.js?v=202612231130"></script>
+  <script src="power.js?v=202612231130"></script>
+  <script src="prog.js?v=202612231130"></script>
 </body>
 </html>
