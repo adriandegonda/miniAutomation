@@ -60,7 +60,7 @@ body.placing #game { cursor: crosshair; }
 .hud-item.open { align-items: stretch; }
 .hud-item.open .hud-ic { width: 100%; text-align: left; padding-left: 10px; }   /* offen: ganze obere Leiste klappt zu */
 .hud-item.open .hud-ic:hover { background: rgba(0,0,0,0.05); }
-.hud-item:not(.open) .hud-ic.running #help { padding: 0 12px 8px 12px; font-size: 12.5px; line-height: 1.9; font-weight: 600; }
+#help { padding: 0 12px 8px 12px; font-size: 12.5px; line-height: 1.9; font-weight: 600; }
 
 /* Baumenü */
 #buildbar { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; gap: 6px; padding: 8px; z-index: 5; align-items: stretch; }
@@ -146,7 +146,6 @@ body.prog-resizing { cursor: ew-resize; user-select: none; }
   cursor: pointer; font-size: 11px; opacity: 0; padding: 0;
 }
 .blk-row:hover > .blk-x { opacity: 1; }
-.blk:not(.c).running > .blk-row { box-shadow: 0 0 0 3px #ffd54f; border-radius: 8px; }
 /* Schleife / falls: der ganze Block (Kopf, Inneres, Fuss) wird umrandet */
 .blk.c.running { box-shadow: 0 0 0 3px #ffd54f; }   /* Ecken wie der Block selbst */
 .blk.c.error { box-shadow: 0 0 0 3px var(--red); }
@@ -160,7 +159,6 @@ body.prog-resizing { cursor: ew-resize; user-select: none; }
 #popup .pp-btns { margin-top: 8px; }
 #popup .btn:disabled { opacity: .45; cursor: default; }
 .blk-cost { margin-left: 4px; background: rgba(0,0,0,0.22); color: #fff; border-radius: 10px; padding: 1px 7px; font-size: 11px; font-weight: 800; white-space: nowrap; }
-.blk:not(.c).error > .blk-row { box-shadow: 0 0 0 3px var(--red); border-radius: 8px; }
 .prog-energy { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; white-space: nowrap; }
 .prog-energy .pp-bar { width: 140px; }
 .prog-energy.broken { color: #b3362f; }
@@ -395,6 +393,13 @@ body.drag-bool .slot.bool.empty::before { inset: 2px; background: color-mix(in s
 .side-switch input:checked + .sw { background: #3f6b35; }
 .side-switch input:checked + .sw::after { left: 16px; }
 .side-switch input:not(:checked) ~ .lbl { opacity: .55; }
+/* Einstellungen › Erweitert (Danger-Zone), standardmässig eingeklappt */
+.side-adv { border: 1.5px dashed rgba(192,57,43,0.45); border-radius: 8px; background: rgba(192,57,43,0.04); }
+.side-adv summary { list-style: none; cursor: pointer; user-select: none; padding: 5px 10px; font-size: 12px; font-weight: 800; color: #a93226; display: flex; align-items: center; gap: 6px; }
+.side-adv summary::-webkit-details-marker { display: none; }
+.side-adv summary::after { content: '▸'; margin-left: auto; transition: transform .15s; }
+.side-adv[open] summary::after { transform: rotate(90deg); }
+.side-adv-in { display: flex; flex-direction: column; gap: 10px; padding: 2px 0 8px; }
 /* Signal: erweiterte Einstellungen (Tonhöhe) */
 .sig-row .mini.adv { width: 30px; height: auto; font-size: 14px; }
 .sig-row .mini.adv.on, .blk .adv-btn.on { background: rgba(0,0,0,0.18); }
@@ -831,3 +836,38 @@ body.editing::after { content: ''; position: fixed; inset: 0; border: 4px solid 
 .set-sw i { position: absolute; left: 3px; top: 3px; width: 17px; height: 17px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.25); transition: left .2s; }
 .set-row.on .set-sw { background: #3f6b35; }
 .set-row.on .set-sw i { left: 20px; }
+
+/* Level-Editor: Dialog Speichern / Laden */
+.lvl-dlg-wrap { position: fixed; inset: 0; z-index: 25; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.25); }
+.lvl-dlg { width: 380px; max-width: calc(100vw - 28px); max-height: calc(100vh - 60px); display: flex; flex-direction: column; padding: 12px 14px; }
+.lvl-dlg-head { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; font-size: 14px; }
+.lvl-dlg #lvlName { flex: 1; font-size: 13px; padding: 6px 8px; }
+.lvl-dlg-list { overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+.lvl-dlg-list:empty { display: none; }
+#lvlDlgSave:not(.hidden) + .lvl-dlg-list { margin-top: 8px; border-top: 1px solid rgba(0,0,0,0.08); padding-top: 8px; }
+.lvl-it { display: flex; align-items: center; gap: 6px; padding: 5px 6px 5px 8px; border-radius: 8px; background: rgba(0,0,0,0.035); }
+.lvl-it.cur { background: rgba(63,107,53,0.12); }
+.lvl-it .nm { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 12.5px; font-weight: 700; cursor: pointer; }
+.lvl-it .nm span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lvl-it .nm small { font-size: 10.5px; font-weight: 500; opacity: .6; }
+.lvl-it .btn { padding: 4px 8px; font-size: 12px; background: rgba(0,0,0,0.06); white-space: nowrap; }
+.lvl-it .ico-btn { width: 28px; padding: 4px 0; }
+.lvl-dlg .lvl-row .btn.primary { background: var(--accent); color: #fff; padding: 6px 10px; }
+.lvl-dlg .lvl-row .btn.primary:hover { background: #355c2c; }
+
+/* Aktiver / fehlerhafter Block: Umriss folgt der Form (inkl. Nase), liegt über dem Block darunter */
+#progWs .blk:not(.c).running, #progWs .blk:not(.c).error { z-index: 1; box-shadow: none; background: transparent; }
+/* oben: Kerbe als echtes Loch ausschneiden – so läuft der Umriss um die Nase des Blocks darüber herum */
+#progWs .blk:not(.c).running::before, #progWs .blk:not(.c).error::before { display: none; }
+#progWs .blk:not(.c).running > .blk-row, #progWs .blk:not(.c).error > .blk-row {
+  background: var(--c); border-radius: inherit; box-shadow: inset 0 0 0 1.25px var(--line);
+  --notch: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='10.5'%3E%3Cpath d='M0 0H26V2.5A8 8 0 0 1 18 10.5H8A8 8 0 0 1 0 2.5Z'/%3E%3C/svg%3E");
+}
+#progWs .blk:not(.c):not(.hat).running > .blk-row, #progWs .blk:not(.c):not(.hat).error > .blk-row {
+  -webkit-mask: linear-gradient(#000, #000), var(--notch) 9.75px 0 / 26px 10.5px no-repeat;
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000, #000) exclude, var(--notch) 9.75px 0 / 26px 10.5px no-repeat;
+}
+#progWs .blk:not(.c).running::after, #progWs .blk:not(.c).error::after { box-shadow: -1.25px 0 0 var(--line), 1.25px 0 0 var(--line), 0 1.25px 0 var(--line), 0 -1.25px 0 var(--c); }
+#progWs .blk:not(.c).running { filter: drop-shadow(3px 0 0 #ffd54f) drop-shadow(-3px 0 0 #ffd54f) drop-shadow(0 3px 0 #ffd54f) drop-shadow(0 -3px 0 #ffd54f); }
+#progWs .blk:not(.c).error { filter: drop-shadow(3px 0 0 var(--red)) drop-shadow(-3px 0 0 var(--red)) drop-shadow(0 3px 0 var(--red)) drop-shadow(0 -3px 0 var(--red)); }

@@ -15,7 +15,7 @@
   </script>
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>miniAutomation</title>
-  <link rel="stylesheet" href="style.css?v=202612231130">
+  <link rel="stylesheet" href="style.css?v=202612231350">
 </head>
 <body>
   <canvas id="game"></canvas>
@@ -45,8 +45,7 @@
     <div class="lvl-sec">🔨 Darf gebaut werden <button class="mini lvl-all" id="lvlAllowAll" title="Alles erlauben">alle</button><button class="mini lvl-all" id="lvlAllowNone" title="Nichts erlauben">keine</button></div>
     <div id="lvlAllow" class="lvl-allow"></div>
     <div class="lvl-sec">💾 Levels</div>
-    <div class="lvl-row"><input id="lvlName" placeholder="Name des Levels"><button class="btn" id="lvlSave">💾 Speichern</button></div>
-    <div class="lvl-row"><select id="lvlList"></select><button class="btn" id="lvlLoad">📂 Laden</button><button class="btn ico-btn" id="lvlDel" title="Level löschen"><svg class="ico-trash" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4h11M6 4V2.6c0-.3.3-.6.6-.6h2.8c.3 0 .6.3.6.6V4M3.8 4l.7 9.4c0 .6.5 1.1 1.1 1.1h4.8c.6 0 1.1-.5 1.1-1.1L12.2 4M6.6 6.8v4.9M9.4 6.8v4.9"/></svg></button></div>
+    <div class="lvl-row"><button class="btn" id="lvlSave" title="Aktuelles Level unter einem Namen speichern">💾 Speichern</button><button class="btn" id="lvlLoad" title="Gespeichertes Level laden oder löschen">📂 Laden</button></div>
     <div class="lvl-row"><button class="btn" id="lvlExport" title="Alle Levels „Level 1“, „Level 2“ … als Datei levels.js speichern – sie wird mit dem Spiel ausgeliefert">⬇ Levels exportieren</button></div>
     <div class="lvl-row"><button class="btn" id="lvlNew">✚ Neues leeres Level</button></div>
     <div class="lvl-hint">Klicken oder ziehen = Werkzeug auf die Kacheln anwenden · Objekt anklicken = Einstellungen (Sperren, Sammler: Ziel und Abschluss) · Cmd+Z = rückgängig · L / Esc = schliessen</div>
@@ -79,12 +78,17 @@
         <label class="side-switch" title="Geräusche und Signale ein- oder ausschalten">
           <input type="checkbox" id="soundToggle" checked><span class="sw"></span><span class="lbl" id="soundLbl">🔊 Ton</span>
         </label>
-        <label class="side-switch" title="Level-Editor freischalten – danach Taste L">
-          <input type="checkbox" id="editorToggle"><span class="sw"></span><span class="lbl">🗺 Level-Editor <span class="kbd">L</span></span>
-        </label>
         <button id="btnStopAll" class="side-stop" title="Alle laufenden Programme anhalten">⏹ Alles stoppen</button>
         <button class="btn side-reset" id="btnReset" title="Level neu laden – so wie beim Start">↺ Neu beginnen</button>
-        <div id="perfInfo" class="side-perf low" title="Browser-Auslastung durch das Spiel"><b>● …</b><span>wird gemessen</span></div>
+        <details class="side-adv" id="sideAdv">
+          <summary title="Erweiterte Einstellungen – mit Vorsicht verwenden">⚠ Erweitert</summary>
+          <div class="side-adv-in">
+            <label class="side-switch" title="Level-Editor freischalten – danach Taste L">
+              <input type="checkbox" id="editorToggle"><span class="sw"></span><span class="lbl">🗺 Level-Editor <span class="kbd">L</span></span>
+            </label>
+            <div id="perfInfo" class="side-perf low" title="Browser-Auslastung durch das Spiel"><b>● …</b><span>wird gemessen</span></div>
+          </div>
+        </details>
       </div>
     </div>
   </div>
@@ -123,11 +127,23 @@
     </div>
   </div>
 
+  <!-- Level-Editor: Speichern / Laden -->
+  <div id="lvlDlg" class="lvl-dlg-wrap hidden">
+    <div class="card lvl-dlg">
+      <div class="lvl-dlg-head"><b id="lvlDlgTitle">Level</b><span class="ph-sp"></span><button class="mini x" id="lvlDlgClose" title="Schliessen (Esc)">✕</button></div>
+      <div id="lvlDlgSave">
+        <div class="lvl-row"><input id="lvlName" placeholder="Name des Levels" autocomplete="off"><button class="btn primary" id="lvlDlgSaveBtn">💾 Speichern</button></div>
+        <div class="lvl-hint">Gleicher Name wie ein vorhandenes Level = überschreiben. „Level 1“, „Level 2“ … werden beim Export ins Spiel übernommen.</div>
+      </div>
+      <div id="lvlDlgList" class="lvl-dlg-list"></div>
+    </div>
+  </div>
+
   <div id="toast"></div>
 
-  <script src="levels.js?v=202612231130"></script>
-  <script src="game.js?v=202612231130"></script>
-  <script src="power.js?v=202612231130"></script>
-  <script src="prog.js?v=202612231130"></script>
+  <script src="levels.js?v=202612231350"></script>
+  <script src="game.js?v=202612231350"></script>
+  <script src="power.js?v=202612231350"></script>
+  <script src="prog.js?v=202612231350"></script>
 </body>
 </html>

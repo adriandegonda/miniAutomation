@@ -1059,6 +1059,8 @@ function setShowCables(on) {
   const t = $('cableToggle'); if (t) t.checked = on;
 }
 const modalOpen = () => !$('progModal').classList.contains('hidden');
+const levelDlgOpen = () => $('lvlDlg') && !$('lvlDlg').classList.contains('hidden');
+function closeLevelDlg() { if ($('lvlDlg')) $('lvlDlg').classList.add('hidden'); }
 
 function screenToWorld(sx, sy) { return { x: (sx - W / 2) / cam.zoom + cam.x, y: (sy - H / 2) / cam.zoom + cam.y }; }
 function worldToScreen(wx, wy) { return { x: (wx - cam.x) * cam.zoom + W / 2, y: (wy - cam.y) * cam.zoom + H / 2 }; }
@@ -1066,6 +1068,7 @@ function worldToScreen(wx, wy) { return { x: (wx - cam.x) * cam.zoom + W / 2, y:
 addEventListener('keydown', e => {
   if (menuOpen) { if (e.key === 'Escape') closeMenu(); return; }
   if (modalOpen()) { if (e.key === 'Escape') closeProgram(); return; }
+  if (levelDlgOpen()) { if (e.key === 'Escape') { e.preventDefault(); closeLevelDlg(); } return; }   // Dialog Speichern/Laden: Tippen ≠ Spielsteuerung
   if (e.target.matches && e.target.matches('input, textarea')) { if (e.key === 'Escape' || (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA')) e.target.blur(); return; }   // Textfeld: Enter = neue Zeile   // Zahl tippen ≠ Spielsteuerung
   const k = e.key.toLowerCase();
   if (ui.edit && (e.metaKey || e.ctrlKey) && k === 'z') { e.preventDefault(); if (e.shiftKey) editorRedo(); else editorUndo(); return; }   // Editor: rückgängig / wiederholen
@@ -1094,7 +1097,7 @@ addEventListener('keydown', e => {
   if (k === 'm' && ui.hover && !ui.move && !ui.cable && !ui.tool) startMove(ui.hover);
   if (k === 'e') doE();   // E wirkt dort, wo der Hinweis „E …“ steht
   if (k === 'b' && !ui.edit) toggleBuild();
-  if (k === 'l') { if (settings.editor || ui.edit) toggleEditor(); else toast('Level-Editor ist ausgeschaltet – oben links unter ⚙ einschalten'); }
+  if (k === 'l') { if (settings.editor || ui.edit) toggleEditor(); else toast('Level-Editor ist ausgeschaltet – oben links unter ⚙ › Erweitert einschalten'); }
   if (k === ' ' && ui.popup) {
     const m = ui.popup;
     if (m.type === 'gen') genPress(m);
@@ -1211,6 +1214,10 @@ const LEVELS_KEY = 'gameAutomation-levels';
 const BUILTIN = typeof BUILTIN_LEVELS === 'object' && BUILTIN_LEVELS ? BUILTIN_LEVELS : {};   // levels.js: mit dem Spiel ausgelieferte Levels
 const levelsLocal = () => { try { return JSON.parse(localStorage.getItem(LEVELS_KEY)) || {}; } catch (e) { return {}; } };   // im Editor selbst gespeichert
 const levelsAll = () => ({ ...BUILTIN, ...levelsLocal() });   // eigene Levels überdecken eingebaute mit gleichem Namen
+const LEVELS_META_KEY = 'gameAutomation-levels-meta';   // { Name: Zeitpunkt des Speicherns (ms) }
+const levelsMeta = () => { try { return JSON.parse(localStorage.getItem(LEVELS_META_KEY)) || {}; } catch (e) { return {}; } };
+const levelsMetaPut = o => { try { localStorage.setItem(LEVELS_META_KEY, JSON.stringify(o)); } catch (e) {} };
+const levelSavedTxt = ms => { if (!ms) return ''; const d = new Date(ms), p = n => String(n).padStart(2, '0'); return `${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()}, ${p(d.getHours())}:${p(d.getMinutes())}`; };
 const levelsPut = o => { try { localStorage.setItem(LEVELS_KEY, JSON.stringify(o)); } catch (e) { toast('Speichern nicht möglich'); } };
 ui.edTool = 'rock';
 // Level-Editor: Rückgängig (Cmd+Z) / Wiederholen (Cmd+Shift+Z) – vor jeder Änderung wird der ganze Zustand gemerkt
@@ -1247,9 +1254,7 @@ function toggleEditor(on = !ui.edit) {
 function renderEditor() {
   $('lvlW').value = MAP_W; $('lvlH').value = MAP_H;
   for (const b of document.querySelectorAll('#lvlTools [data-t]')) b.classList.toggle('on', b.dataset.t === ui.edTool);
-  const all = levelsAll(), sel = $('lvlList'), cur = sel.value;
-  sel.innerHTML = '<option value="">– Level wählen –</option><option value="*">Standard (eingebaut)</option>' + Object.keys(all).sort().map(n => `<option value="${n.replace(/"/g, '&quot;')}">${n.replace(/</g, '&lt;')}</option>`).join('');
-  if (cur && (cur === '*' || all[cur])) sel.value = cur;
+  const all = levelsAll();
   // Ziele: alle Sammler mit ihrer Anzahl
   const cols = machines.filter(m => m.type === 'collector');
   if ($('lvlGoals')) $('lvlGoals').innerHTML = cols.length ? cols.map(m => `<div class="lvl-goal ${ui.edSel === m.id ? 'sel' : ''}"><span>🎯 ${m.name.replace(/</g, '&lt;')} (${m.tx}, ${m.ty})</span><input type="number" min="1" max="99999" data-id="${m.id}" value="${colGoal(m)}"><small>Steine</small></div>`).join('')
@@ -1561,25 +1566,60 @@ function editorInit() {
   $('lvlIntroTry').onclick = () => { if (!richEmpty(levelInfo.intro)) showLevelMsg('', levelInfo.intro, null, { align: levelInfo.introAlign }); else toast('Keine Startnachricht – sie wird beim Start nicht angezeigt'); };
   $('lvlSize').onclick = editResize;
   for (const id of ['lvlW', 'lvlH']) $(id).addEventListener('keydown', e => { if (e.key === 'Enter') editResize(); });
-  $('lvlSave').onclick = () => {
+  // Speichern / Laden in einem Dialog
+  const esc = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+  const dlgList = mode => {
+    const loc = levelsLocal(), meta = levelsMeta();
+    const names = [...new Set([...Object.keys(BUILTIN), ...Object.keys(loc)])].sort((a, b) => (levelNo(a) || 1e9) - (levelNo(b) || 1e9) || a.localeCompare(b));
+    const rows = names.map(n => {
+      const own = !!loc[n], bi = !!BUILTIN[n];
+      const info = own ? (levelSavedTxt(meta[n]) ? `gespeichert ${levelSavedTxt(meta[n])}` : 'gespeichert (Zeit unbekannt)') + (bi ? ' · ersetzt eingebautes' : '') : 'eingebaut';
+      const act = mode === 'save' ? `<button class="btn" data-a="pick" title="Diesen Namen verwenden">Name übernehmen</button>`
+        : `<button class="btn" data-a="load">📂 Laden</button>` + (own ? `<button class="btn ico-btn" data-a="del" title="${bi ? 'Eigene Version löschen – danach gilt wieder das eingebaute Level' : 'Speicherstand löschen'}"><svg class="ico-trash" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4h11M6 4V2.6c0-.3.3-.6.6-.6h2.8c.3 0 .6.3.6.6V4M3.8 4l.7 9.4c0 .6.5 1.1 1.1 1.1h4.8c.6 0 1.1-.5 1.1-1.1L12.2 4M6.6 6.8v4.9M9.4 6.8v4.9"/></svg></button>` : '');
+      return `<div class="lvl-it ${n === curLevel ? 'cur' : ''}" data-n="${esc(n)}"><div class="nm" data-a="${mode === 'save' ? 'pick' : 'load'}"><span>${esc(n)}</span><small>${info}</small></div>${act}</div>`;
+    });
+    if (mode === 'load') rows.push(`<div class="lvl-it" data-n="*"><div class="nm" data-a="load"><span>Standard</span><small>eingebaute Open World</small></div><button class="btn" data-a="load">📂 Laden</button></div>`);
+    $('lvlDlgList').innerHTML = rows.join('');
+  };
+  const dlgOpen = mode => {
+    $('lvlDlg').dataset.mode = mode;
+    $('lvlDlgTitle').textContent = mode === 'save' ? '💾 Level speichern' : '📂 Level laden';
+    $('lvlDlgSave').classList.toggle('hidden', mode !== 'save');
+    dlgList(mode); $('lvlDlg').classList.remove('hidden');
+    if (mode === 'save') { const i = $('lvlName'); if (!i.value && curLevel && curLevel !== '*') i.value = curLevel; i.focus(); i.select(); }
+  };
+  const dlgSave = () => {
     const n = $('lvlName').value.trim(); if (!n) { toast('Erst einen Namen eingeben'); $('lvlName').focus(); return; }
+    if (n === '*') { toast('Dieser Name ist nicht erlaubt'); return; }
     const all = levelsLocal();
     if ((all[n] || BUILTIN[n]) && !confirm(`Level „${n}“ überschreiben?`)) return;
-    all[n] = levelData(); levelsPut(all); renderEditor(); $('lvlList').value = n; toast(`Level „${n}“ gespeichert`);
+    all[n] = levelData(); levelsPut(all);
+    const meta = levelsMeta(); meta[n] = Date.now(); levelsMetaPut(meta);
+    curLevel = n; closeLevelDlg(); renderEditor(); toast(`Level „${n}“ gespeichert`);
   };
-  $('lvlLoad').onclick = () => {
-    const n = $('lvlList').value; if (!n) { toast('Erst ein Level wählen'); return; }
-    const t = n === '*' ? DEFAULT_TERRAIN : levelsAll()[n]; if (!t) return;
-    if (!confirm(`Level „${n === '*' ? 'Standard' : n}“ laden? Das Spiel beginnt neu – alle Maschinen und Gegenstände werden entfernt.`)) return;
-    startWorld(t, n === '*', n); if (n !== '*') $('lvlName').value = n; toast('Level geladen – bearbeiten und wieder speichern');
-  };
-  $('lvlDel').onclick = () => {
-    const n = $('lvlList').value; if (!n || n === '*') { toast('Erst ein eigenes Level wählen'); return; }
-    const all = levelsLocal();
-    if (!all[n]) { toast('Eingebautes Level – kann nicht gelöscht werden'); return; }
-    if (!confirm(BUILTIN[n] ? `Eigene Änderungen an „${n}“ verwerfen? Danach gilt wieder das eingebaute Level.` : `Level „${n}“ löschen?`)) return;
-    delete all[n]; levelsPut(all); renderEditor(); toast(BUILTIN[n] ? 'Eingebautes Level wiederhergestellt' : 'Level gelöscht');
-  };
+  $('lvlSave').onclick = () => dlgOpen('save');
+  $('lvlLoad').onclick = () => dlgOpen('load');
+  $('lvlDlgClose').onclick = closeLevelDlg;
+  $('lvlDlg').addEventListener('mousedown', e => { if (e.target === $('lvlDlg')) closeLevelDlg(); });
+  $('lvlDlgSaveBtn').onclick = dlgSave;
+  $('lvlName').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); dlgSave(); } });
+  $('lvlDlgList').addEventListener('click', e => {
+    const b = e.target.closest('[data-a]'), it = e.target.closest('.lvl-it'); if (!b || !it) return;
+    const n = it.dataset.n, a = b.dataset.a;
+    if (a === 'pick') { $('lvlName').value = n; $('lvlName').focus(); return; }
+    if (a === 'load') {
+      const t = n === '*' ? DEFAULT_TERRAIN : levelsAll()[n]; if (!t) return;
+      if (!confirm(`Level „${n === '*' ? 'Standard' : n}“ laden? Das Spiel beginnt neu – alle Maschinen und Gegenstände werden entfernt.`)) return;
+      closeLevelDlg(); startWorld(t, n === '*', n); $('lvlName').value = n === '*' ? '' : n; toast('Level geladen – bearbeiten und wieder speichern');
+      return;
+    }
+    if (a === 'del') {
+      const all = levelsLocal(); if (!all[n]) return;
+      if (!confirm(BUILTIN[n] ? `Eigene Version von „${n}“ löschen? Danach gilt wieder das eingebaute Level.` : `Speicherstand „${n}“ löschen? Das kann nicht rückgängig gemacht werden.`)) return;
+      delete all[n]; levelsPut(all); const meta = levelsMeta(); delete meta[n]; levelsMetaPut(meta);
+      dlgList('load'); renderEditor(); toast(BUILTIN[n] ? 'Eingebautes Level wiederhergestellt' : 'Speicherstand gelöscht');
+    }
+  });
   // Alle nummerierten Levels („Level 1“ …) als levels.js herunterladen – diese Datei wird mit dem Spiel ausgeliefert
   $('lvlExport').onclick = () => {
     const all = levelsAll(), out = {};
